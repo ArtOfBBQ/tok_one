@@ -94,12 +94,14 @@ void T1_tex_array_delete_slice(
 
 u32 T1_tex_format_row_bytes(T1TexFormat format, u32 width) {
     if (format == T1_TEX_FORMAT_RGBA8) { return width * 4; }
+    if (format == T1_TEX_FORMAT_A8) { return width; }
     return width / 4 * (format == T1_TEX_FORMAT_BC3 ?
         T1_BC3_BLOCK_BYTES : T1_BC1_BLOCK_BYTES);
 }
 
 u32 T1_tex_format_bytes(T1TexFormat format, u32 width, u32 height) {
     if (format == T1_TEX_FORMAT_RGBA8) { return width * height * 4; }
+    if (format == T1_TEX_FORMAT_A8) { return width * height; }
     return T1_tex_format_row_bytes(format, width) * (height / 4);
 }
 
@@ -178,21 +180,39 @@ T1Tex T1_tex_array_new_slice(
     // these image dimensions before)
     if (retval == T1_TEX_NONE) {
         s16 array_i = 0;
-        while (
-            array_i < (s32)T1_tex_arrays_size &&
-            T1_tex_arrays[array_i].images_size > 0)
-        {
-            array_i += 1;
-        }
-        
-        if (array_i == (s32)T1_tex_arrays_size)
-        {
-            if (T1_tex_arrays_size >= T1_TEXARRAYS_CAP) {
+        if (takes == T1_TEX_FORMAT_A8) {
+            // (always the last array, one size at a time: T1_A8_TEXARRAY)
+            array_i = T1_A8_TEXARRAY;
+            if (
+                array_i < (s32)T1_tex_arrays_size &&
+                T1_tex_arrays[array_i].images_size > 0)
+            {
                 *fatal_error =
-                    "Out of texture arrays, too many different image sizes";
+                    "Alpha-only (A8) textures come in one size at a time";
                 return T1_TEX_NONE;
             }
-            T1_tex_arrays_size++;
+            if (T1_tex_arrays_size <= (u32)array_i) {
+                T1_tex_arrays_size = (u32)array_i + 1;
+            }
+        } else {
+            // (the others, any array but the last)
+            while (
+                array_i < (s32)T1_tex_arrays_size &&
+                (T1_tex_arrays[array_i].images_size > 0 ||
+                    array_i == T1_A8_TEXARRAY))
+            {
+                array_i += 1;
+            }
+
+            if (array_i == (s32)T1_tex_arrays_size)
+            {
+                if (T1_tex_arrays_size >= T1_A8_TEXARRAY) {
+                    *fatal_error =
+                        "Out of texture arrays, too many different image sizes";
+                    return T1_TEX_NONE;
+                }
+                T1_tex_arrays_size++;
+            }
         }
         
         T1_assert(T1_tex_arrays_size <= T1_TEXARRAYS_CAP);
@@ -238,7 +258,7 @@ static T1Tex T1_tex_new_taking(
     }
 
     T1TexFormat format = takes;
-    if (takes != T1_TEX_FORMAT_RGBA8) {
+    if (takes == T1_TEX_FORMAT_BC1 || takes == T1_TEX_FORMAT_BC3) {
         if (width % 4 != 0 || height % 4 != 0) {
             *fatal_error = "A BC texture's sides are multiples of 4";
             return T1_TEX_NONE;
@@ -272,7 +292,8 @@ static T1Tex T1_tex_new_taking(
         T1_os_gpu_update_capacity_if_needed(array_i);
         return tex;
     }
-    // (black: a compressed one is never drawn into, only updated)
+    // (black, or transparent: a compressed or A8 one is never drawn into,
+    // only updated)
     const u32 bytes = T1_tex_format_bytes(format, width, height);
     u8 * zeros = T1_mem_malloc_managed(bytes);
     T1_std_memset(zeros, 0, bytes);
@@ -292,6 +313,10 @@ T1Tex T1_tex_new_bc1(u32 width, u32 height, char ** const fatal_error) {
 
 T1Tex T1_tex_new_bc3(u32 width, u32 height, char ** const fatal_error) {
     return T1_tex_new_taking(width, height, T1_TEX_FORMAT_BC3, fatal_error);
+}
+
+T1Tex T1_tex_new_a8(u32 width, u32 height, char ** const fatal_error) {
+    return T1_tex_new_taking(width, height, T1_TEX_FORMAT_A8, fatal_error);
 }
 
 /*
@@ -367,7 +392,8 @@ void T1_tex_update_from_rgba(
     T1_tex_write_rgba(tex, x, y, width, height, rgba);
 }
 
-// BC1 or BC3 blocks: as they are, or decoded where they're kept as rgba8
+// BC1 or BC3 blocks (or A8 bytes): as they are, or decoded where they're
+// kept as rgba8
 static void T1_tex_update_from_blocks(
     const T1Tex tex,
     const T1TexFormat takes,
@@ -417,6 +443,19 @@ void T1_tex_update_from_bc3(
 {
     T1_tex_update_from_blocks(
         tex, T1_TEX_FORMAT_BC3, x, y, width, height, bc3);
+}
+
+// (as they are: an A8 array is always kept as A8)
+void T1_tex_update_from_a8(
+    T1Tex tex,
+    u32 x,
+    u32 y,
+    u32 width,
+    u32 height,
+    const u8 * a8)
+{
+    T1_tex_update_from_blocks(
+        tex, T1_TEX_FORMAT_A8, x, y, width, height, a8);
 }
 
 

@@ -944,6 +944,7 @@ void T1_os_gpu_tex_deleted(u32 tex) {
 
 static u32 T1_gpu_d3d11_format(const T1TexFormat format) {
     if (format == T1_TEX_FORMAT_BC1) { return T1DXGI_FORMAT_BC1_UNORM; }
+    if (format == T1_TEX_FORMAT_A8) { return T1DXGI_FORMAT_R8_UNORM; }
     if (format == T1_TEX_FORMAT_BC3) { return T1DXGI_FORMAT_BC3_UNORM; }
     return T1DXGI_FORMAT_R8G8B8A8_UNORM;
 }

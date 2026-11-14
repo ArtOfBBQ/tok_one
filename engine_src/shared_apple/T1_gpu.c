@@ -33,6 +33,7 @@
 #define T1MTLPixelFormatInvalid 0
 #define T1MTLPixelFormatRGBA8Unorm 70
 #define T1MTLPixelFormatBGRA8Unorm 80
+#define T1MTLPixelFormatR8Unorm 10
 #define T1MTLPixelFormatBC1_RGBA 130
 #define T1MTLPixelFormatBC3_RGBA 134
 #define T1MTLPixelFormatDepth32Float 252
@@ -1127,28 +1128,35 @@ void T1_os_gpu_try_shader_source(
         "constexpr sampler T1_linear_repeat_smp(\n"
         "    mag_filter::linear, min_filter::linear,\n"
         "    address::repeat" T1_MIP_FILTER ");\n"
+        // an A8 texture's red (its only channel) as white with that alpha
+        "static inline float4 t1_a8(u32 tex, float4 s) {\n"
+        "    return T1_TEX_ARRAY_I(tex) == "
+            T1_TEX_STR(T1_A8_TEXARRAY) "u ?\n"
+        "        float4(1.0f, 1.0f, 1.0f, s.r) : s;\n"
+        "}\n"
         // the T1Tex tex at uv (0 to 1, top left is 0, 0)
         "static inline float4 T1_sample_nearest(\n"
         "    T1Textures t, u32 tex, float2 uv)\n"
         "{\n"
-        "    return t[T1_TEX_ARRAY_I(tex)].sample(\n"
-        "        T1_nearest_smp, uv, T1_TEX_SLICE_I(tex));\n"
+        "    return t1_a8(tex, t[T1_TEX_ARRAY_I(tex)].sample(\n"
+        "        T1_nearest_smp, uv, T1_TEX_SLICE_I(tex)));\n"
         "}\n"
         "static inline float4 T1_sample_linear(\n"
         "    T1Textures t, u32 tex, float2 uv)\n"
         "{\n"
-        "    return t[T1_TEX_ARRAY_I(tex)].sample(\n"
-        "        T1_linear_smp, uv, T1_TEX_SLICE_I(tex));\n"
+        "    return t1_a8(tex, t[T1_TEX_ARRAY_I(tex)].sample(\n"
+        "        T1_linear_smp, uv, T1_TEX_SLICE_I(tex)));\n"
         "}\n"
         "static inline float4 T1_sample_linear_repeat(\n"
         "    T1Textures t, u32 tex, float2 uv)\n"
         "{\n"
-        "    return t[T1_TEX_ARRAY_I(tex)].sample(\n"
-        "        T1_linear_repeat_smp, uv, T1_TEX_SLICE_I(tex));\n"
+        "    return t1_a8(tex, t[T1_TEX_ARRAY_I(tex)].sample(\n"
+        "        T1_linear_repeat_smp, uv, T1_TEX_SLICE_I(tex)));\n"
         "}\n"
         // the pixel of tex at pos (top left is 0, 0)
         "static inline float4 T1_read(T1Textures t, u32 tex, uint2 pos) {\n"
-        "    return t[T1_TEX_ARRAY_I(tex)].read(pos, T1_TEX_SLICE_I(tex));\n"
+        "    return t1_a8(tex,\n"
+        "        t[T1_TEX_ARRAY_I(tex)].read(pos, T1_TEX_SLICE_I(tex)));\n"
         "}\n"
         "static inline float4 T1_write_tex_read(T1WriteTex t, uint2 pos) {\n"
         "    return t.read(pos);\n"
@@ -1291,6 +1299,7 @@ void T1_os_gpu_tex_deleted(u32 tex) {
 static uintptr_t T1_gpu_pixel_format(const T1TexFormat format) {
     if (format == T1_TEX_FORMAT_BC3) { return T1MTLPixelFormatBC3_RGBA; }
     if (format == T1_TEX_FORMAT_BC1) { return T1MTLPixelFormatBC1_RGBA; }
+    if (format == T1_TEX_FORMAT_A8) { return T1MTLPixelFormatR8Unorm; }
     return T1MTLPixelFormatRGBA8Unorm;
 }
 

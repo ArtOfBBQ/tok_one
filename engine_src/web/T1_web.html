@@ -843,7 +843,8 @@ const tex_usage =
 T1TexFormat (T1_tex_array.h): rgba8, or compressed (only sampled, never
 drawn or written into, so no render target or storage use)
 */
-const tex_formats = ["rgba8unorm", "bc1-rgba-unorm", "bc3-rgba-unorm"];
+const tex_formats = [
+    "rgba8unorm", "bc1-rgba-unorm", "bc3-rgba-unorm", "r8unorm"];
 
 function gpu_samples_bc() {
     return device.features.has("texture-compression-bc") ? 1 : 0;

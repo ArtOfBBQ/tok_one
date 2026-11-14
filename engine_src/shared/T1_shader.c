@@ -974,17 +974,23 @@ static const c8 * const glsl_prelude =
     // the T1 helpers, their first argument is the texture parameter
     "#define t1_tex_array(tex) "
         "t1_textures[nonuniformEXT(T1_TEX_ARRAY_I(tex))]\n"
-    "#define t1_sample(smp, tex, uv) texture(sampler2DArray("
-        "t1_tex_array(tex), smp), vec3((uv), float(T1_TEX_SLICE_I(tex))))\n"
+    // (the A8 array's red, its only channel, as white with that alpha)
+    "vec4 t1_a8_of(uint array_i, vec4 s) {\n"
+    "    return array_i == " T1_TEX_STR(T1_A8_TEXARRAY) "u ?\n"
+    "        vec4(1.0f, 1.0f, 1.0f, s.r) : s;\n"
+    "}\n"
+    "#define t1_a8(tex, s) t1_a8_of(T1_TEX_ARRAY_I(tex), (s))\n"
+    "#define t1_sample(smp, tex, uv) t1_a8(uint(tex), texture(sampler2DArray("
+        "t1_tex_array(tex), smp), vec3((uv), float(T1_TEX_SLICE_I(tex)))))\n"
     "#define T1_sample_nearest(t, tex, uv) "
         "t1_sample(t1_nearest_smp, tex, uv)\n"
     "#define T1_sample_linear(t, tex, uv) "
         "t1_sample(t1_linear_smp, tex, uv)\n"
     "#define T1_sample_linear_repeat(t, tex, uv) "
         "t1_sample(t1_linear_repeat_smp, tex, uv)\n"
-    "#define T1_read(t, tex, pos) texelFetch(sampler2DArray("
+    "#define T1_read(t, tex, pos) t1_a8(uint(tex), texelFetch(sampler2DArray("
         "t1_tex_array(tex), t1_nearest_smp), "
-        "ivec3(ivec2(pos), int(T1_TEX_SLICE_I(tex))), 0)\n"
+        "ivec3(ivec2(pos), int(T1_TEX_SLICE_I(tex))), 0))\n"
     "#define T1_write_tex_read(t, pos) imageLoad(t1_write_tex, ivec2(pos))\n"
     "#define T1_write_tex_write(t, pos, color) "
         "imageStore(t1_write_tex, ivec2(pos), (color))\n"
@@ -4622,6 +4628,11 @@ static void cat_hlsl_tex_tree(
         buf_cat(b, "r = t1_textures[");
         cat_u32(b, lo);
         buf_cat(b, call);
+        // (the A8 array's red, its only channel, as white with that alpha)
+        if (lo == T1_A8_TEXARRAY) {
+            buf_cat(b, indent);
+            buf_cat(b, "r = float4(1.0f, 1.0f, 1.0f, r.r);\n");
+        }
         return;
     }
     const u32 mid = (lo + hi) / 2;
@@ -7614,14 +7625,18 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
                 "    let ddy = dpdy(uv);\n");
         }
         buf_cat(gl, "    switch (tex >> 11u) {\n");
+        // (the A8 array's red, its only channel, as white with that alpha)
         for (u32 a = 0; a < T1_TEXARRAYS_CAP; a++) {
+            const b8 a8 = a == T1_A8_TEXARRAY;
             buf_cat(gl, "        case ");
             cat_u32(gl, a);
-            buf_cat(gl, frag ? "u: { return textureSampleGrad(t1_tex_" :
-                "u: { return textureSampleLevel(t1_tex_");
+            buf_cat(gl, a8 ? "u: { let c = " : "u: { return ");
+            buf_cat(gl, frag ? "textureSampleGrad(t1_tex_" :
+                "textureSampleLevel(t1_tex_");
             cat_u32(gl, a);
-            buf_cat(gl, frag ?
-                ", s, uv, sl, ddx, ddy); }\n" : ", s, uv, sl, 0.0f); }\n");
+            buf_cat(gl, frag ? ", s, uv, sl, ddx, ddy);" : ", s, uv, sl, 0.0f);");
+            buf_cat(gl, a8 ?
+                " return vec4<f32>(1.0f, 1.0f, 1.0f, c.r); }\n" : " }\n");
         }
         buf_cat(gl,
             "        default: { return vec4<f32>(0.0f); }\n    }\n}\n"
@@ -7629,11 +7644,15 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
             "    let sl = i32(tex & 0x7FFu);\n"
             "    switch (tex >> 11u) {\n");
         for (u32 a = 0; a < T1_TEXARRAYS_CAP; a++) {
+            const b8 a8 = a == T1_A8_TEXARRAY;
             buf_cat(gl, "        case ");
             cat_u32(gl, a);
-            buf_cat(gl, "u: { return textureLoad(t1_tex_");
+            buf_cat(gl, a8 ? "u: { let c = textureLoad(t1_tex_" :
+                "u: { return textureLoad(t1_tex_");
             cat_u32(gl, a);
-            buf_cat(gl, ", pos, sl, 0); }\n");
+            buf_cat(gl, a8 ?
+                ", pos, sl, 0); return vec4<f32>(1.0f, 1.0f, 1.0f, c.r); }\n" :
+                ", pos, sl, 0); }\n");
         }
         buf_cat(gl, "        default: { return vec4<f32>(0.0f); }\n    }\n}\n");
     }

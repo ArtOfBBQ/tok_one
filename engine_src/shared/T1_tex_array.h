@@ -12,13 +12,15 @@ _bc3()) and, on a GPU that samples BC, how it keeps them. A GPU without BC
 keeps a BC array as rgba8 (release builds only, see T1_tex_new_bc1()) and
 decodes its updates (T1_bc.h). Arrays of one size but another format are
 arrays of their own. A BC array is only sampled (no pass draws or writes
-into it, no reads) and has one mip level
+into it, no reads) and has one mip level. An A8 one too, and it's always
+T1_A8_TEXARRAY (T1_tex.h)
 */
 typedef u8 T1TexFormat;
 enum {
     T1_TEX_FORMAT_RGBA8 = 0,
     T1_TEX_FORMAT_BC1,
     T1_TEX_FORMAT_BC3,
+    T1_TEX_FORMAT_A8, // one byte a pixel, sampled as white and it (alpha)
 };
 
 // the bytes of a row of pixels (a compressed one: of a row of 4x4 blocks)
@@ -75,6 +77,7 @@ Public functions (exposed via T1.h)
 T1Tex T1_tex_new_rgba(u32 width, u32 height, char ** const fatal_error);
 T1Tex T1_tex_new_bc1(u32 width, u32 height, char ** const fatal_error);
 T1Tex T1_tex_new_bc3(u32 width, u32 height, char ** const fatal_error);
+T1Tex T1_tex_new_a8(u32 width, u32 height, char ** const fatal_error);
 void T1_tex_update_from_rgba(
     T1Tex tex,
     u32 x,
@@ -96,6 +99,13 @@ void T1_tex_update_from_bc3(
     u32 width,
     u32 height,
     const u8 * bc3);
+void T1_tex_update_from_a8(
+    T1Tex tex,
+    u32 x,
+    u32 y,
+    u32 width,
+    u32 height,
+    const u8 * a8);
 void T1_tex_delete(T1Tex tex);
 u32 T1_tex_get_width(T1Tex tex);
 u32 T1_tex_get_height(T1Tex tex);

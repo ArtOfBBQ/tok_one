@@ -102,8 +102,10 @@ BC1 (8 bytes a 4x4 block, colour) and BC3 (16, colour and alpha) are an
 eighth and a quarter of rgba8's memory: sides in multiples of 4, only
 sampled (no pass draws into, writes or reads them). A GPU that can't sample
 BC fails T1_tex_new_bc*() in builds with asserts; release builds keep them
-as rgba8 there. Updates take x, y, width and height in multiples of 4 (or
-up to the edge), copy the pixels and return at once.
+as rgba8 there. A8 (a byte a pixel, a quarter of rgba8) is alpha only:
+shaders sample it as white with that alpha; only sampled too, any size, but
+one size of A8 textures at a time. Updates take x, y, width and height in
+multiples of 4 (or up to the edge), copy the pixels and return at once.
 */
 T1Tex T1_tex_new_rgba(
     uint32_t width,
@@ -114,6 +116,10 @@ T1Tex T1_tex_new_bc1(
     uint32_t height,
     char ** const fatal_error);
 T1Tex T1_tex_new_bc3(
+    uint32_t width,
+    uint32_t height,
+    char ** const fatal_error);
+T1Tex T1_tex_new_a8(
     uint32_t width,
     uint32_t height,
     char ** const fatal_error);
@@ -138,6 +144,13 @@ void T1_tex_update_from_bc3(
     uint32_t width,
     uint32_t height,
     const uint8_t * bc3);
+void T1_tex_update_from_a8(
+    T1Tex tex,
+    uint32_t x,
+    uint32_t y,
+    uint32_t width,
+    uint32_t height,
+    const uint8_t * a8);
 void     T1_tex_delete(T1Tex tex);
 uint32_t T1_tex_get_width(T1Tex tex);
 uint32_t T1_tex_get_height(T1Tex tex);
