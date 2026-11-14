@@ -17,8 +17,9 @@ long write(int fd, const void * bytes, unsigned long size);
 #include "T1_objc.h"
 
 #include <dlfcn.h> // dlsym(), for a function that may be missing
-
-#define T1NSDataReadingUncached 2
+#include <fcntl.h> // open(): files, see T1_os_read_file()
+#include <unistd.h>
+#include <sys/stat.h>
 
 // T1_os_init_mutex_and_return_id()'s, in static memory: T1_os_init() makes
 // the first one, before anything else is set up
@@ -108,16 +109,11 @@ typedef struct {
     void * class_ns_bundle; // NSBundle
     void * class_ns_process_info; // NSProcessInfo
     void * sel_default_manager; // defaultManager
-    void * sel_attributes_of_item_at_path_error; // attributesOfItemAtPath:error:
-    void * sel_file_size; // fileSize
-    void * sel_data_with_contents_of_file; // dataWithContentsOfFile:options:error:
-    void * sel_length; // length
     void * sel_file_exists_at_path_is_directory; // fileExistsAtPath:isDirectory:
     void * sel_file_url_with_path_is_directory; // fileURLWithPath:isDirectory:
     void * sel_create_diectory_at_path; // createDirectoryAtPath:withIntermediateDirectories:attributes:error:
     void * sel_contents_of_directory_at_path_error; // contentsOfDirectoryAtPath:error:
     void * sel_count; // count:
-    void * sel_get_bytes_length; // getBytes:length:
     void * sel_last_path_component; // lastPathComponent
     void * sel_object_at_index; // objectAtIndex:
     void * sel_main_bundle; // mainBundle
@@ -154,14 +150,6 @@ void T1_apple_os_init(void) {
     // selectors
     T1_os_apple_s->sel_default_manager = T1_objc_reg_sel(
         "defaultManager");
-    T1_os_apple_s->sel_attributes_of_item_at_path_error = T1_objc_reg_sel(
-        "attributesOfItemAtPath:error:");
-    T1_os_apple_s->sel_file_size = T1_objc_reg_sel(
-        "fileSize");
-    T1_os_apple_s->sel_data_with_contents_of_file =
-        T1_objc_reg_sel(
-            "dataWithContentsOfFile:options:error:");
-    T1_os_apple_s->sel_length = T1_objc_reg_sel("length");
     T1_os_apple_s->sel_file_exists_at_path_is_directory =
         T1_objc_reg_sel("fileExistsAtPath:isDirectory:");
     T1_os_apple_s->sel_file_url_with_path_is_directory =
@@ -172,7 +160,6 @@ void T1_apple_os_init(void) {
         T1_objc_reg_sel(
             "contentsOfDirectoryAtPath:error:");
     T1_os_apple_s->sel_count = T1_objc_reg_sel("count");
-    T1_os_apple_s->sel_get_bytes_length = T1_objc_reg_sel("getBytes:length:");
     T1_os_apple_s->sel_last_path_component =
         T1_objc_reg_sel("lastPathComponent"); 
     T1_os_apple_s->sel_object_at_index =
@@ -227,9 +214,15 @@ void T1_os_audio_init(u8 * good) {
     T1_apple_audio_init(good);
 }
 
+static void * T1_os_apple_audio_starter(void * unused) {
+    (void)unused;
+    T1_apple_audio_start_loop();
+    return NULL;
+}
+
 void T1_os_audio_start_loop(void)
 {
-    T1_apple_audio_start_loop();
+    T1_os_start_thread(T1_os_apple_audio_starter, NULL);
 }
 #elif T1_AUDIO_ACTIVE == T1_INACTIVE
 #else
@@ -239,56 +232,25 @@ void T1_os_audio_start_loop(void)
 /*
 Get a file's size. Returns 0 if no such file
 */
-static u64 T1_os_apple_get_filesize_unpooled(
-    const char * filepath)
-{
-    void * nsstrfilepath = T1_objc_nsstring_construct(
-        filepath);
-    void * error_value = NULL;
-    
-    void * file_manager = (void *)T1_objc_msg(
-        T1_os_apple_s->class_ns_filemanager,
-        T1_os_apple_s->sel_default_manager
-    );
-    
-    if (file_manager == NULL) {
-        T1_crash("ERROR - failed to get default NSFileManager\n");
-        return 0;
-    }
-    
-    // [file_manager attributesOfItemAtPath:nsstrfilepath error:&error_value]
-    void * attrib_dict = (void *)T1_objc_msg_2arg(
-        file_manager,
-        T1_os_apple_s->sel_attributes_of_item_at_path_error,
-        (uintptr_t)nsstrfilepath,
-        (uintptr_t)&error_value);
-    
-    if (attrib_dict == NULL || error_value != NULL) {
-        return 0;
-    }
-    
-    // [attrib_dict fileSize] returns unsigned long long (u64)
-    u64 file_size = T1_objc_msg(
-        attrib_dict, T1_os_apple_s->sel_file_size);
-    
-    return file_size;
+static u64 T1_os_apple_get_filesize_unpooled(const char * filepath) {
+    struct stat st;
+    if (stat(filepath, &st) != 0 || !S_ISREG(st.st_mode)) { return 0; }
+    return (u64)st.st_size;
 }
 
 u64 T1_os_get_filesize(
     const char * filepath)
 {
-    // Frees the NSStrings etc. this autoreleases right away, also when
-    // called outside the main loop (e.g. at startup), where nothing would
-    void * pool = T1_objc_autorelease_pool_push();
-    
-    u64 return_value = T1_os_apple_get_filesize_unpooled(filepath);
-    
-    T1_objc_autorelease_pool_pop(pool);
-    
-    return return_value;
+    return T1_os_apple_get_filesize_unpooled(filepath);
 }
 
-static void T1_os_apple_read_file_unpooled(
+/*
+The file's bytes into recip (at most recip_cap of them) and a 0 after them,
+with the system's own calls: Foundation's file reading (NSData, a path
+NSString, a copy out) cost more than the reading itself on hundreds of
+small files
+*/
+void T1_os_read_file(
     const char * filepath,
     char * recip,
     u32 * recip_size,
@@ -302,26 +264,35 @@ static void T1_os_apple_read_file_unpooled(
         return;
     }
     
-    void * nsfilepath = T1_objc_nsstring_construct(filepath);
+    const s32 fd = open(filepath, O_RDONLY);
+    struct stat st;
+    const b8 good =
+        fd >= 0 &&
+        fstat(fd, &st) == 0 &&
+        S_ISREG(st.st_mode) &&
+        (u64)st.st_size < UINT32_MAX &&
+        recip_cap >= 1 &&
+        recip_cap < UINT32_MAX;
+    u64 got = 0;
+    b8 read_good = good;
+    if (good) {
+        const u64 want =
+            (u64)st.st_size < recip_cap ? (u64)st.st_size : recip_cap;
+        while (got < want) {
+            const ssize_t n = read(fd, recip + got, (size_t)(want - got));
+            if (n <= 0) {
+                read_good = n == 0; // (shorter than it said: what there is)
+                break;
+            }
+            got += (u64)n;
+        }
+    }
+    if (fd >= 0) { close(fd); }
     
-    void * error = NULL;
-    void * file_data = (void *)T1_objc_msg_3arg(
-        T1_os_apple_s->class_ns_data,
-        T1_os_apple_s->sel_data_with_contents_of_file,
-        /* dataWithContentsOfFile: */ (uintptr_t)nsfilepath,
-        /* options: */ T1NSDataReadingUncached,
-        /* error: */ (uintptr_t)error);
-    
-    if (
-        error ||
-        file_data == NULL ||
-        recip_cap < 1 ||
-        recip_cap >= UINT32_MAX ||
-        T1_objc_msg(file_data, T1_os_apple_s->sel_length) >= UINT32_MAX)
-    {
+    if (!read_good) {
         T1_fatal_error_new(
-            fatal_error,  
-            "T1_os_read_file() Error - failed [NSData initWithContentsOfFile: ");
+            fatal_error,
+            "T1_os_read_file() Error - failed to read [");
         if (T1_std_strlen(filepath) < 450) {
             T1_std_strcat_cap(*fatal_error, 512, filepath);
         } else {
@@ -332,38 +303,8 @@ static void T1_os_apple_read_file_unpooled(
         return;
     }
     
-    *recip_size = (u32)T1_objc_msg(file_data, T1_os_apple_s->sel_length);
-    if (*recip_size > recip_cap) { *recip_size = (u32)recip_cap; }
-    
-    // getBytes:length:
-    T1_objc_msg_2arg(
-        file_data,
-        T1_os_apple_s->sel_get_bytes_length,
-        (uintptr_t)recip,
-        *recip_size);
-    
+    *recip_size = (u32)got;
     recip[*recip_size] = '\0';
-}
-
-void T1_os_read_file(
-    const char * filepath,
-    char * recip,
-    u32 * recip_size,
-    const u64 recip_cap,
-    char ** const fatal_error)
-{
-    // Frees the NSStrings etc. this autoreleases right away, also when
-    // called outside the main loop (e.g. at startup), where nothing would
-    void * pool = T1_objc_autorelease_pool_push();
-    
-    T1_os_apple_read_file_unpooled(
-        filepath,
-        recip,
-        recip_size,
-        recip_cap,
-        fatal_error);
-    
-    T1_objc_autorelease_pool_pop(pool);
 }
 
 u8 T1_os_file_exists(
