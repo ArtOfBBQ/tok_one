@@ -615,6 +615,7 @@ const WRITE_TEX_READ_B = TEXARRAYS_CAP + 5;
 const BLEND_ADDITIVE = 1; // T1_BLEND_*
 const BLEND_PREMULTIPLIED_ALPHA = 2;
 const BLEND_STRAIGHT_ALPHA = 3;
+const BLEND_STRAIGHT_ALPHA_NO_DEPTH = 4; // (tested against depth, not written)
 // a uniform or storage binding's offset must be a multiple of this
 const SLOT = 256;
 const GRID_SLOTS = 1024; // dispatches a frame
@@ -1313,7 +1314,8 @@ function pipeline_object(pipeline_i, colors, depth) {
         if (k === 0 && p.blend !== 0) {
             target.blend = {
                 color: {
-                    srcFactor: p.blend === BLEND_STRAIGHT_ALPHA ?
+                    srcFactor: p.blend === BLEND_STRAIGHT_ALPHA ||
+                        p.blend === BLEND_STRAIGHT_ALPHA_NO_DEPTH ?
                         "src-alpha" : "one",
                     dstFactor: p.blend === BLEND_ADDITIVE ?
                         "one" : "one-minus-src-alpha",
@@ -1337,7 +1339,8 @@ function pipeline_object(pipeline_i, colors, depth) {
     if (depth) {
         descriptor.depthStencil = {
             format: "depth32float",
-            depthWriteEnabled: p.blend !== BLEND_ADDITIVE,
+            depthWriteEnabled: p.blend !== BLEND_ADDITIVE &&
+                p.blend !== BLEND_STRAIGHT_ALPHA_NO_DEPTH,
             depthCompare: "less-equal",
         };
     }

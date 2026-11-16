@@ -40,7 +40,7 @@ static u32 T1_pipeline_new(
     T1_assert(
         is_compute ||
         T1_std_strlen(fragment_fn) < T1_PIPELINE_FUNC_NAME_CAP);
-    T1_assert(blend <= T1_BLEND_STRAIGHT_ALPHA);
+    T1_assert(blend <= T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH);
     T1_assert(cull <= T1_CULL_FRONT);
 
     s32 i = T1_pipeline_fetch_next();

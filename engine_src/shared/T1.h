@@ -229,6 +229,8 @@ nothing), ordering nothing else; don't mix with plain buf[i] in a pass:
 #define T1_BLEND_ADDITIVE            1
 #define T1_BLEND_PREMULTIPLIED_ALPHA 2
 #define T1_BLEND_STRAIGHT_ALPHA      3
+// as straight alpha, tested against depth, doesn't write it
+#define T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH 4
 #define T1_CULL_NONE  0
 #define T1_CULL_BACK  1
 #define T1_CULL_FRONT 2

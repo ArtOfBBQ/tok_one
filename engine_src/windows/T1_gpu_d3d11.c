@@ -143,7 +143,7 @@ typedef struct {
     T1D3D11Resource * grid_cb;
 
     T1D3D11State * samplers[3]; // nearest, linear, linear repeat
-    T1D3D11State * blend_states[4]; // by T1_BLEND_*
+    T1D3D11State * blend_states[5]; // by T1_BLEND_*
     T1D3D11State * raster_states[3]; // by T1_CULL_*
     T1D3D11State * depth_state;
     T1D3D11State * no_depth_state;
@@ -649,7 +649,7 @@ static void T1_gpu_d3d11_init_states(char ** const fatal_error) {
         T1_LINEAR_MAX_LOD);
 
     // only color(0) blends, the others are data (like touch ids)
-    for (u32 blend = 0; blend < 4; blend++) {
+    for (u32 blend = 0; blend < 5; blend++) {
         T1D3D11BlendDesc desc;
         T1_std_memset(&desc, 0, sizeof(T1D3D11BlendDesc));
         desc.independent_blend_enable = 1;
@@ -666,7 +666,8 @@ static void T1_gpu_d3d11_init_states(char ** const fatal_error) {
         if (blend != T1_BLEND_NONE) {
             desc.render_target[0].blend_enable = 1;
             desc.render_target[0].src_blend =
-                blend == T1_BLEND_STRAIGHT_ALPHA ?
+                blend == T1_BLEND_STRAIGHT_ALPHA ||
+                blend == T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH ?
                     T1D3D11_BLEND_SRC_ALPHA :
                     T1D3D11_BLEND_ONE;
             desc.render_target[0].dest_blend =
@@ -781,7 +782,7 @@ static void T1_gpu_d3d11_init_states(char ** const fatal_error) {
             return;
         }
     }
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < 5; i++) {
         if (T1_d3d->blend_states[i] == NULL) {
             *fatal_error = "Failed to create Direct3D 11 states";
             return;
@@ -2052,13 +2053,16 @@ static void T1_gpu_d3d11_encode_draw_pass(const T1Pass * pass) {
     f32 blend_factor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     ctx->vtbl->OMSetBlendState(
         ctx,
-        T1_d3d->blend_states[p->blend <= T1_BLEND_STRAIGHT_ALPHA ? p->blend : 0],
+        T1_d3d->blend_states[
+            p->blend <= T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH ? p->blend : 0],
         blend_factor,
         0xFFFFFFFF);
     ctx->vtbl->OMSetDepthStencilState(
         ctx,
         dsv == NULL ? T1_d3d->no_depth_state :
-        p->blend == T1_BLEND_ADDITIVE ? T1_d3d->additive_depth_state :
+        p->blend == T1_BLEND_ADDITIVE ||
+        p->blend == T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH ?
+            T1_d3d->additive_depth_state :
             T1_d3d->depth_state,
         0);
     T1_gpu_d3d11_viewport(width, height);

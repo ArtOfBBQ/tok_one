@@ -19,6 +19,10 @@ can't be animated or merged.
 #define T1_BLEND_PREMULTIPLIED_ALPHA 2
 // the output covers what's there by its alpha, its rgb is not premultiplied
 #define T1_BLEND_STRAIGHT_ALPHA 3
+// as T1_BLEND_STRAIGHT_ALPHA, tested against depth but not writing it (as
+// T1_BLEND_ADDITIVE): a see-through edge that mustn't hide what's drawn
+// after it (write the depth of what's solid in a pass before)
+#define T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH 4
 
 // which triangles a draw pipeline skips
 #define T1_CULL_NONE  0

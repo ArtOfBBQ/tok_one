@@ -455,7 +455,7 @@ static void * T1_gpu_new_render_pipeline_descriptor(
     u8 blend)
 {
     T1_assert(targets < T1_GPU_TARGETS_SIZE);
-    T1_assert(blend <= T1_BLEND_STRAIGHT_ALPHA);
+    T1_assert(blend <= T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH);
     
     void * pool = T1_objc_autorelease_pool_push();
     void * desc = (void *)T1_objc_msg(
@@ -495,7 +495,8 @@ static void * T1_gpu_new_render_pipeline_descriptor(
             T1_objc_msg_1arg(
                 color_attachment,
                 ags->sel_set_source_rgb_blend_factor,
-                blend == T1_BLEND_STRAIGHT_ALPHA ?
+                blend == T1_BLEND_STRAIGHT_ALPHA ||
+                blend == T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH ?
                     T1MTLBlendFactorSourceAlpha :
                     T1MTLBlendFactorOne);
             T1_objc_msg_1arg(
@@ -2590,7 +2591,10 @@ static void T1_gpu_encode_draw_passes(
             if (depth != NULL) {
                 T1_objc_msg_1arg(enc,
                     ags->sel_set_depth_stencil_state,
-                    (uintptr_t)(T1_pipelines[pipeline_i].blend == T1_BLEND_ADDITIVE ?
+                    (uintptr_t)(
+                        T1_pipelines[pipeline_i].blend == T1_BLEND_ADDITIVE ||
+                        T1_pipelines[pipeline_i].blend ==
+                            T1_BLEND_STRAIGHT_ALPHA_NO_DEPTH ?
                         ags->additive_depth_stencil_state :
                         ags->opaque_depth_stencil_state));
             }
