@@ -155,25 +155,26 @@ static void T1_gameloop_pump_events(const b8 presented) {
 
 u8 T1_frame_update(void) {
     T1_assert(T1_gameloop_active);
-    T1_assert(T1_gl_s->window_tex != T1_TEX_NONE);
-    if (!T1_gameloop_active || T1_gl_s->window_tex == T1_TEX_NONE) {
-        return 0;
-    }
+    if (!T1_gameloop_active) { return 0; }
+    const b8 windowed = T1_gl_s->window_tex != T1_TEX_NONE;
     
     // Finishes the client's frame: renders its passes and shows the
-    // window's T1Tex
+    // window's T1Tex (without a window: no events, no waiting, see T1.h)
     b8 presented = 0;
     if (T1_gl_s->frame_begun) {
         T1_gl_s->frame_begun = 0;
         T1_os_gpu_render_frame();
-        if (!T1_gl_s->presented_once || T1_os_window_visible()) {
+        if (
+            windowed &&
+            (!T1_gl_s->presented_once || T1_os_window_visible()))
+        {
             presented = T1_os_window_present(T1_gl_s->window_tex);
             T1_gl_s->presented_once |= presented;
         }
-        T1_gameloop_after_frame();
+        if (windowed) { T1_gameloop_after_frame(); }
     }
     
-    T1_gameloop_pump_events(presented);
+    if (windowed) { T1_gameloop_pump_events(presented); }
     
     /*
     A hidden window (minimized or fully covered) pauses the client, and the
@@ -181,6 +182,7 @@ u8 T1_frame_update(void) {
     frame, macOS may report it hidden although it's on screen.
     */
     while (
+        windowed &&
         !T1_gl_s->run_hidden &&
         T1_gl_s->presented_once &&
         !T1_os_window_close_requested() &&
@@ -190,7 +192,9 @@ u8 T1_frame_update(void) {
             T1_gl_s->previous_time = 0;
     }
     
-    if (T1_os_window_close_requested() || T1_os_gpu_lost()) { return 0; }
+    if ((windowed && T1_os_window_close_requested()) || T1_os_gpu_lost()) {
+        return 0;
+    }
     
     // Waits until the GPU is done with the frame T1_FRAMES_CAP ago, so the
     // client can write the next one's buffers

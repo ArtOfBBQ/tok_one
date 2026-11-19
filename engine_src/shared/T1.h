@@ -66,6 +66,9 @@ T1_frame_update() runs your passes, shows the window's T1Tex (scaled to fit,
 black bands around), handles input and waits for the display. While the
 window is hidden it waits, and that time doesn't count as elapsed. Returns 0
 when the app should quit or the GPU was lost. Main thread only.
+Without T1_window_open() (a tool that only computes, on the desktop) it
+runs your passes and returns at once: nothing shown, no input, no window
+size changes (T1_window_get_size() is the size a window would open at).
 */
 uint8_t  T1_frame_update(void);
 // The GPU is gone with everything on it: the app ends
