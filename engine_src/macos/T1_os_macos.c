@@ -86,9 +86,8 @@ typedef struct {
     void * sel_shared_application; // sharedApplication
     void * sel_terminate; // terminate:
     void * sel_default_manager; // defaultManager
-    void * sel_current_dir_path; // currentDirPath
     void * sel_location_in_window; // locationInWindow:
-    void * sel_button_number; // buttonNumber:
+    void * sel_button_number; // buttonNumber
     void * sel_modifier_flags; // modifierFlags;
     void * func_ns_search_path_dirs_in_domains; // NSSearchPathForDirectoriesInDomains
     void * sel_delta_y; // deltaY
@@ -922,16 +921,12 @@ void T1_os_macos_init(void) {
         T1_objc_reg_sel("defaultManager");
     T1_assert(T1_os_macos_s->
         sel_default_manager != NULL);
-    T1_os_macos_s->sel_current_dir_path = T1_objc_reg_sel(
-        "currentDirPath");
     T1_os_macos_s->sel_location_in_window = T1_objc_reg_sel(
         "locationInWindow");
     T1_os_macos_s->sel_button_number = T1_objc_reg_sel(
-        "buttonNumber:");
+        "buttonNumber");
     T1_os_macos_s->sel_modifier_flags = T1_objc_reg_sel(
         "modifierFlags");
-    T1_assert(T1_os_macos_s->
-        sel_current_dir_path != NULL);
     
     T1_os_macos_s->func_ns_search_path_dirs_in_domains =
         T1_objc_get_func(

@@ -120,7 +120,6 @@ typedef struct {
     void * sel_resource_path; // resourcePath
     void * sel_data_with_bytes_length; // dataWithBytes:length:
     void * sel_create_file_at_path_contents_attribs; // createFileAtPath:contents:attributes:
-    void * sel_bundle_path; // bundlePath:
     void * sel_process_info; // processInfo
     void * sel_active_processor_count; // activeProcessorCount
     void * sel_remove_item_at_path_error; // removeItemAtPath:error:
@@ -172,8 +171,6 @@ void T1_apple_os_init(void) {
         "dataWithBytes:length:");
     T1_os_apple_s->sel_create_file_at_path_contents_attribs =
         T1_objc_reg_sel("createFileAtPath:contents:attributes:");
-    T1_os_apple_s->sel_bundle_path = T1_objc_reg_sel(
-        "bundlePath:");
     T1_os_apple_s->sel_process_info = T1_objc_reg_sel(
         "processInfo");
     T1_os_apple_s->sel_active_processor_count = T1_objc_reg_sel(    
