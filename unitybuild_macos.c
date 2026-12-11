@@ -35,7 +35,6 @@ gcc -x objective-c -std="c99" -objC -O0 $MAC_FRAMEWORKS unitybuild.c -o build/un
 #else
 #endif
 
-// 1. Files that don't know about the platform layer
 #include "inflate.c"
 #include "decode_png.c"
 #include "decode_bmp.c"
@@ -58,13 +57,11 @@ gcc -x objective-c -std="c99" -objC -O0 $MAC_FRAMEWORKS unitybuild.c -o build/un
 #include "T1_zlight.c"
 #include "T1_types_cpu_to_gpu.c"
 #include "T1_texquad.c"
-// 2. Files that are part of the basic platform layer
 #include "T1_apple_audio.m"
 #include "T1_platform_layer_common.c"
 #include "T1_linux_apple_platform_layer.c"
 #include "T1_macos_platform_layer.m"
 #include "T1_apple_platform_layer.m"
-// 3. Files that are dependent on the platform layer
 #include "T1_mem.c"
 #include "T1_mesh_summary.c"
 #include "T1_tex.c"
@@ -73,9 +70,7 @@ gcc -x objective-c -std="c99" -objC -O0 $MAC_FRAMEWORKS unitybuild.c -o build/un
 #include "T1_rand.c"
 #include "T1_settings.c"
 #include "T1.c"
-// 4. Platform layer part 2: metal
 #include "T1_gpu.m"
-// 5. Files that are dependent on the GPU platform layer
 #include "T1_tex_array.c"
 #include "T1_tex_files.c"
 #include "T1_zsprite.c"
@@ -86,9 +81,8 @@ gcc -x objective-c -std="c99" -objC -O0 $MAC_FRAMEWORKS unitybuild.c -o build/un
 #include "T1_text.c"
 #include "T1_ui_widget.c"
 #include "T1_profiler.c"
-// #include "clientlogic_particledesigner.c" // requires text and uielement
-#include "T1_term.c" // requires clientlogic
-#include "T1_render.c" // requires zpoly & part
-#include "T1_gameloop.c" // requires renderer
-#include "T1_appinit.c" // requires gameloop
+#include "T1_term.c"
+#include "T1_render.c"
+#include "T1_gameloop.c"
+#include "T1_appinit.c"
 #include "macos_main.m"

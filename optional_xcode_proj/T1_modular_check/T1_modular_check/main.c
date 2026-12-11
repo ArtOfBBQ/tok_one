@@ -1,10 +1,3 @@
-//
-//  main.c
-//  T1_modular_check
-//
-//  Created by Jelle Vandeneynde on 2026/10/27.
-//
-
 #include <stdlib.h>
 #include <stdio.h>
 

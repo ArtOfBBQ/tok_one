@@ -29,10 +29,6 @@ address to have its log printed by the server)
 #include <assert.h>
 #include <sys/stat.h>
 
-/*
-concat builds T1 for the platform it runs on: its own copy of gcc picks the
-platform layer
-*/
 #if defined(_WIN32)
 #include <direct.h>
 #define mkdir(path, mode) _mkdir(path)
@@ -44,13 +40,7 @@ platform layer
 
 static const char * encapsulation_h_file = "T1.h";
 
-/*
-<dir>/<name>/<name>.c, built against the library into build/<dir>/<name>:
-the examples, and the tests (tests/shadertest checks a GPU backend against
-Metal, see its header).
-An example can change one macro setting in its copy of T1.h: setting_line
-(exactly as in T1_macro_settings.h, NULL for none) becomes new_setting_line
-*/
+// setting_line must be exactly as in T1_macro_settings.h
 typedef struct {
     const char * dir;
     const char * name;
@@ -73,12 +63,6 @@ static const Example examples[] = {
     },
 };
 
-/*
-Every platform's layer is in T1.c, each in an #if of its own (see
-T1_PLATFORM_* in T1_os.h): the compiler keeps the one it builds for, so
-T1.h and T1.c are the same files on every platform, whichever one concat
-ran on
-*/
 static const char * search_paths[] = {
 "./",
 "engine_src/shared/",
@@ -93,13 +77,9 @@ typedef struct {
     char * name;
     uint8_t hexify;
     uint8_t inlineify;
-    // NULL = embed the file called name, else inline these files (NULL
-    // terminated) one after the other, name is then only the variable name
     const char ** inline_files;
 } Embeddable;
 
-// The T1 types that shaders need to know about. T1 prepends these to the
-// shader source the client passes before compiling it into a metal library
 static const char * shader_include_files[] = {
     "T1_stdint.h",
     "T1_types_gpucpu.h",
@@ -107,18 +87,12 @@ static const char * shader_include_files[] = {
     NULL,
 };
 
-/*
-Left out of the shader includes: T1 gives shaders the values its macro
-settings had when T1.c was compiled instead (T1_embedded_data_shader_settings),
-so they follow the client's edits to their copy of T1.h
-*/
 static const char * macro_settings_file = "T1_macro_settings.h";
 
 static const Embeddable to_embed_files[] = {
     {"shader_includes",  0, 1, shader_include_files},
 };
 
-// the files every platform compiles
 static const char * c_files[] = {
 "T1.c",
 "T1_embedded_data.c",
@@ -143,16 +117,11 @@ static const char * c_files[] = {
 "T1_appinit.c",
 };
 
-/*
-The platform layers, after the shared files (so the shared headers are in
-before them, outside every #if), each layer's files in an
-"#if T1_PLATFORM_X == T1_ACTIVE // T1_LAYER" of its own. The headers only a
-layer includes are pasted into its #if again for each layer that does
-*/
+// after the shared files, so the shared headers come before every layer's #if
 #define LAYER_FILES_CAP 8
 typedef struct {
-    const char * platform; // its T1_PLATFORM_* macro
-    const char * files[LAYER_FILES_CAP]; // NULL after the last
+    const char * platform;
+    const char * files[LAYER_FILES_CAP];
 } Layer;
 
 static const Layer layers[] = {
@@ -192,11 +161,6 @@ engine_src/web/T1_web.html, copied next to each app.wasm as index.html
 #define WEB_NULL "/dev/null"
 #define WEB_SERVE "build/web/serve"
 #endif
-/*
-What every T1 app for the web needs (see T1_web.html): wasm with threads,
-and a shared memory the page makes, up to 4 GB. Then the examples' own:
--msimd128, wasm's 128-bit vectors (the target's like a CPU's are), -O3
-*/
 #define WEB_FLAGS \
     " --target=wasm32-wasip1-threads" \
     " -Wl,--import-memory,--max-memory=4294967296" \
@@ -273,8 +237,8 @@ static void try_get_file_at_path(
         size_t bytes_read = fread(recip, 1, (*recip_size), file);
         fclose(file);
 
-        // Windows line endings (git checks out CRLF there) become \n, so
-        // the output is the same on every platform
+        // git checks out CRLF on Windows: \n only, so the output is the same
+        // on every platform
         uint32_t kept = 0;
         for (size_t i = 0; i < bytes_read; i++) {
             if (recip[i] != '\r') { recip[kept++] = recip[i]; }
@@ -356,7 +320,7 @@ void parse_file_recursively(
                     assert(file[i+10+j] != '\0');
                     includefile[j] = file[i+10+j];
                     j++;
-                    assert(j < 510); /* gigantic include filename? */
+                    assert(j < 510);
                 }
                 
                 uint32_t observed_i = find_observed_include_or_register_new(
@@ -434,7 +398,6 @@ static void deduplicate_includes_clean_comments(char * in_out)
     asm_state->observed_includes_size = 0;
     
     char * tempcopy_head = tempcopy;
-    // a layer's <> includes count only inside it (see layers[])
     uint16_t layer_mark = 0;
     
     while (*tempcopy != '\0') {
@@ -523,7 +486,7 @@ static void deduplicate_includes_clean_comments(char * in_out)
                 assert(tempcopy[10+i] != '\0');
                 includefile[i] = tempcopy[10+i];
                 i++;
-                assert(i < 510); /* gigantic include filename? */
+                assert(i < 510);
             }
             
             uint32_t observed_i =
@@ -556,10 +519,6 @@ static void deduplicate_includes_clean_comments(char * in_out)
     asm_state->arena_i = arena_pop_i;
 }
 
-/*
-If line is prefix (e.g. "#ifndef ") and a name with nothing after it,
-copies the name and returns 1
-*/
 static uint8_t line_directive_name(
     const char * line,
     const char * prefix,
@@ -580,18 +539,12 @@ static uint8_t line_directive_name(
     }
     name[i] = '\0';
 
-    // nothing else on the line, e.g. "#define X_H 1" isn't a guard
     while (at[i] == ' ' || at[i] == '\t') { i++; }
     if (at[i] != '\n' && at[i] != '\0') { return 0; }
 
     return i > 0;
 }
 
-/*
-Deletes the include guards of the files T1.h/T1.c were made of: a
-"#ifndef X_H" line directly followed by "#define X_H", and the #endif that
-closes it. Other #ifndefs (e.g. NDEBUG) stay.
-*/
 #define GUARD_NESTING_CAP 256
 static void strip_include_guards(char * in_out) {
     uint32_t arena_pop_i = asm_state->arena_i;
@@ -602,7 +555,6 @@ static void strip_include_guards(char * in_out) {
     assert(asm_state->arena_i < ARENA_CAP);
     memcpy(src, in_out, in_size + 1);
 
-    // whether each open #if... is a guard we deleted
     uint8_t is_guard[GUARD_NESTING_CAP];
     uint32_t depth = 0;
 
@@ -634,7 +586,6 @@ static void strip_include_guards(char * in_out) {
             is_guard[depth++] = guard;
 
             if (guard) {
-                // skip the #define line too, and the empty line after it
                 keep = 0;
                 while (*next != '\n' && *next != '\0') { next++; }
                 if (*next == '\n') { next++; }
@@ -643,7 +594,6 @@ static void strip_include_guards(char * in_out) {
         } else if (
             strncmp(t, "#if", 3) == 0)
         {
-            // #if, #ifdef
             assert(depth < GUARD_NESTING_CAP);
             is_guard[depth++] = 0;
         } else if (strncmp(t, "#endif", 6) == 0) {
@@ -664,10 +614,6 @@ static void strip_include_guards(char * in_out) {
     asm_state->arena_i = arena_pop_i;
 }
 
-/*
-Copies build/filename to dir/filename, replacing the first line that is
-exactly replace_line (if not NULL) with replacement. Returns 0 on failure.
-*/
 static uint8_t copy_build_file_to(
     const char * filename,
     const char * dir,
@@ -918,11 +864,6 @@ static void append_embedded_file_to_out(
     asm_state->arena_i = pop_arena_i;
 }
 
-/*
-Appends T1_embedded_data_shader_settings: for every #define in the macro
-settings, a line the C preprocessor fills with the value T1.c is compiled
-with, e.g. "#define T1_SHADOWS_ACTIVE " "1" "\n"
-*/
 static void append_shader_settings_to_out(void) {
     char path[512];
     FILE * file = NULL;
@@ -960,7 +901,6 @@ static void append_shader_settings_to_out(void) {
         }
         name[n] = '\0';
         
-        // skip the include guard and function-like macros
         if (n == 0 || at[n] == '(') { continue; }
         if (n > 2 && strcmp(name + n - 2, "_H") == 0) { continue; }
         
@@ -980,11 +920,6 @@ static void append_shader_settings_to_out(void) {
     strcat(asm_state->output, "    \"\";\n\n");
 }
 
-/*
-T1.c, into out_dir: the shared files, then every platform's layer in its
-#if. It includes T1.h rather than repeating it, so the macro settings at
-the top of T1.h are the only ones: edit them there
-*/
 static void write_library_c(
     const char * out_dir,
     char ** t1_h_includes,
@@ -1007,7 +942,6 @@ static void write_library_c(
     }
     
     for (uint32_t l = 0; l < sizeof(layers) / sizeof(layers[0]); l++) {
-        // what this layer pastes in, forgotten after it for the next one
         const uint16_t observed_mark = asm_state->observed_includes_size;
         char line[256];
         snprintf(line, sizeof(line),
@@ -1040,23 +974,11 @@ static uint8_t copy_file(const char * from, const char * to) {
     return 1;
 }
 
-/*
-The examples for the browser, into build/web/examples/<name>/ (the page
-and app.wasm), from each example's own T1.h and T1.c (copied there for the
-host build before), and shadertest into build/web/tests/shadertest/ with
-its files next to its page (see web_test_files[]). Without a wasm toolchain they're skipped, which isn't a
-failure
-*/
 static const char * web_test_files[] = {
     "tests/shadertest/shadertest.metal",
     "tests/shadertest/rejects.metal",
     "tests/shadertest/reference.bin",
 };
-/*
-tools/serve.c, the server to try the web builds with, into build/web/ when
-it's missing or older than its source. Built with the host's gcc, like the
-examples: it needs no wasm toolchain
-*/
 static uint8_t build_web_server(void) {
     struct stat source;
     struct stat built;
@@ -1096,7 +1018,6 @@ static uint8_t build_web_examples(void) {
     mkdir("build/web/examples", 0777);
     uint32_t examples_size = sizeof(examples) / sizeof(examples[0]);
     
-    // a page that links them, for ./serve build/web/examples
     FILE * index = fopen("build/web/examples/index.html", "wb");
     if (index == NULL) { return 0; }
     fprintf(
@@ -1125,7 +1046,6 @@ static uint8_t build_web_examples(void) {
         snprintf(dir, sizeof(dir), "build/web/%s/%s", kind, name);
         mkdir(dir, 0777);
         
-        // a test's files, where it opens them from: tests/<name>/
         if (strcmp(kind, "tests") == 0) {
             char path[512];
             snprintf(path, sizeof(path), "%s/tests", dir);
@@ -1197,7 +1117,6 @@ int main(void) {
         sizeof(search_paths) / sizeof(search_paths[0]);
     assert(asm_state->search_paths_size > 0);
     
-    // Create the .c file for embedded data
     {
         strcat(asm_state->output, "#include \"T1_embedded_data.h\"\n");
         strcat(asm_state->output, "#include \"T1_macro_settings.h\"\n\n");
@@ -1212,7 +1131,6 @@ int main(void) {
         "T1_embedded_data.c",
         "engine_src/shared/");
     
-    // Create the .h for embedded types
     {
         asm_state->arena_i = 0;
         memset(asm_state->output, 0, OUTPUT_CAP);
@@ -1238,7 +1156,6 @@ int main(void) {
             name_to_adjusted_name(adjusted_name, to_embed_files[i].name);
             strcat(asm_state->output, adjusted_name);
             if (to_embed_files[i].inlineify) {
-                // pass
             } else {
                 strcat(asm_state->output, "[];\n");
                 strcat(asm_state->output, "extern const unsigned int ");
@@ -1264,7 +1181,6 @@ int main(void) {
     parse_file_recursively(
         /* filename: */ encapsulation_h_file);
     
-    // what T1.h is made of, so T1.c can #include it instead of a 2nd copy
     char * t1_h_includes[OBSERVED_INCLUDES_CAP];
     uint16_t t1_h_includes_size = asm_state->observed_includes_size;
     memcpy(
@@ -1275,7 +1191,6 @@ int main(void) {
     deduplicate_includes_clean_comments(asm_state->output);
     strip_include_guards(asm_state->output);
 
-    // one guard around everything instead
     {
         uint32_t arena_pop_i = asm_state->arena_i;
         uint32_t size = (uint32_t)strlen(asm_state->output);
@@ -1298,16 +1213,11 @@ int main(void) {
     write_output_to("T1.h", "build/");
     
     write_library_c("build/", t1_h_includes, t1_h_includes_size);
-    // the web's page, the third file a web app needs (see its top)
     if (!copy_file("engine_src/web/T1_web.html", "build/T1_web.html")) {
         printf("ERROR - couldn't copy engine_src/web/T1_web.html\n");
         return 1;
     }
     
-    /*
-    Every example keeps its own T1.h and T1.c next to its source, like your
-    app would, with its own settings (e.g. its window title)
-    */
     mkdir("build/examples", 0777);
     mkdir("build/tests", 0777);
     uint32_t examples_size = sizeof(examples) / sizeof(examples[0]);

@@ -76,7 +76,6 @@ static void respond_status(Socket client, const char * status) {
     send_all(client, response, (size_t)size);
 }
 
-// a URL's %XX escapes as the bytes they are, then a newline
 static void print_url_decoded(const char * text) {
     for (const char * at = text; *at != '\0'; at++) {
         unsigned int byte = 0;
@@ -96,7 +95,6 @@ static void serve_one(Socket client, const char * root) {
     if (received <= 0) { return; }
     request[received] = '\0';
 
-    // "GET /path?query HTTP/1.1"
     char method[16];
     char url[PATH_CAP];
     if (sscanf(request, "%15s %1023s", method, url) != 2) {
@@ -114,7 +112,6 @@ static void serve_one(Socket client, const char * root) {
         respond_status(client, "200 OK");
         return;
     }
-    // nothing outside the folder
     if (url[0] != '/' || strstr(url, "..") != NULL || strchr(url, '\\')) {
         respond_status(client, "403 Forbidden");
         return;
@@ -196,7 +193,7 @@ int main(int argc, char ** argv) {
     memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
     address.sin_port = htons((uint16_t)port);
-    // localhost only: nobody else on the network can connect
+    // localhost only: nobody else on the network may connect
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (
         bind(server, (struct sockaddr *)&address, sizeof(address)) != 0 ||

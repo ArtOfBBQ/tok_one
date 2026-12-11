@@ -75,11 +75,6 @@ a Mac.
 
 #include "T1.h"
 
-/*
-Its files, in tests/shadertest/ of the tok_one folder: found from where
-you are (the tok_one folder) or else from where the program is (in
-build/tests/)
-*/
 static char shaders_path[1024];
 static char rejects_path[1024];
 static char reference_path[1024];
@@ -95,7 +90,6 @@ static uint8_t file_exists(const char * path) {
 static uint8_t find_files(const char * argv0) {
     char roots[2][1024];
     snprintf(roots[0], sizeof(roots[0]), "%s", "");
-    // the program's folder (build/tests/), then 2 folders up
     snprintf(roots[1], sizeof(roots[1]), "%s", argv0);
     char * slash = NULL;
     for (char * ch = roots[1]; *ch != '\0'; ch++) {
@@ -123,10 +117,9 @@ static uint8_t find_files(const char * argv0) {
     return 0;
 }
 
-#define SIDE 32 // of the pictures
+#define SIDE 32
 #define SLOW_FACTOR 4.0f
-// a perf case must take at least this much longer than an empty frame
-// before it can be SLOW: below, the times are mostly noise
+// below this over an empty frame, the times are mostly noise
 #define SLOW_MIN_US 200
 
 static char * fatal_error = NULL;
@@ -136,23 +129,19 @@ static void fail_fatal(const char * where) {
     exit(2);
 }
 
-/*
-THE SHADERS: shadertest.metal's sections plus the math section, made from
-the tables below
-*/
 #define SECTIONS_CAP 256
 typedef struct {
     char name[64];
     char * text;
-    uint8_t compiled; // on its own, after the common section
+    uint8_t compiled;
     char error[512];
 } Section;
 typedef struct {
     Section items[SECTIONS_CAP];
     uint32_t size;
 } Sections;
-static Sections cases; // shadertest.metal's
-static Sections rejects; // rejects.metal's, see REJECTS
+static Sections cases;
+static Sections rejects;
 
 static Section * section_named(const char * name) {
     for (uint32_t s = 0; s < cases.size; s++) {
@@ -195,7 +184,6 @@ static void add_section(
     s->text[size] = '\0';
 }
 
-// The next "//== " at the start of a line, from at on
 static const char * next_marker(const char * text, const char * at) {
     const char * marker = "//== ";
     const char * found = strstr(at, marker);
@@ -205,7 +193,6 @@ static const char * next_marker(const char * text, const char * at) {
     return found;
 }
 
-// Splits text at its "//== name" lines
 static void split_sections(Sections * list, const char * text) {
     const char * at = next_marker(text, text);
     while (at != NULL) {
@@ -227,16 +214,12 @@ static void split_sections(Sections * list, const char * text) {
     }
 }
 
-/*
-MATH: every thread gets one T1TInput (x, y, i, j) and evaluates each
-expression of the tables on it
-*/
 typedef struct {
     float x;
     float y;
     int32_t i;
     int32_t j;
-} T1TInput; // as in shadertest.metal
+} T1TInput;
 
 #define MATH_INPUTS 32
 static const float math_x[MATH_INPUTS] = {
@@ -265,15 +248,11 @@ static const int32_t math_j[MATH_INPUTS] = {
     17, -17, 33, 2, 3, 12, -12, 10,
 };
 
-/*
-tolerance: 0 = exactly Metal's number, else the largest difference allowed,
-relative for numbers past 1 (|got - metal| <= tolerance * max(1, |metal|)).
-D3D's spec allows sin() and cos() an absolute error of 0.0008, hence theirs
-*/
+// D3D's spec allows sin() and cos() an absolute error of 0.0008
 typedef struct {
     const char * name;
-    const char * expr; // of x, y, i, j
-    uint32_t width; // a float or a float2, 3, 4
+    const char * expr;
+    uint32_t width;
     float tolerance;
 } FloatTest;
 
@@ -363,11 +342,10 @@ static const FloatTest float_tests[] = {
 };
 #define FLOAT_TESTS_SIZE (sizeof(float_tests) / sizeof(float_tests[0]))
 
-// Ints are always exactly Metal's. Signed overflow is undefined in MSL,
-// so wrapping arithmetic goes through uint
+// signed overflow is undefined in MSL: wrapping arithmetic goes through uint
 typedef struct {
     const char * name;
-    const char * expr; // an int or uint of x, y, i, j
+    const char * expr;
 } IntTest;
 
 static const IntTest int_tests[] = {
@@ -398,7 +376,6 @@ static const IntTest int_tests[] = {
     {"any", "any(float2(x, y) > float2(1.0f, 1.0f)) ? 1 : 0"},
     {"all", "all(float2(x, y) > float2(0.0f, 0.0f)) ? 1 : 0"},
     {"logic", "(i > 0 && j > 0) || i == j ? 1 : 0"},
-    // vector comparisons: each component, any() and all() of them
     {"vector_less", "any(float2(x, y) < float2(y, 0.5f)) ? 1 : 0"},
     {"vector_equal", "all(float2(x, y) == float2(x, 1.0f)) ? 1 : 0"},
     {"vector_not_equal", "any(int3(i, j, 0) != int3(0, 1, 0)) ? 1 : 0"},
@@ -502,10 +479,6 @@ static void cat_source(char ** text, size_t * cap, const Section * s) {
     cat(text, cap, "\n");
 }
 
-/*
-Compiles every case's section after the common one, alone, then all that
-compiled together (what the cases' pipelines use)
-*/
 static void compile_shaders(void) {
     const Section * common = section_named("common");
     if (common == NULL) {
@@ -538,16 +511,12 @@ static void compile_shaders(void) {
     T1_gpu_try_shader_source(all, &good, error, sizeof(error), &fatal_error);
     if (fatal_error != NULL) { fail_fatal("compiling every case"); }
     if (!good) {
-        // each compiled alone, so they clash: e.g. 2 functions of one name
         printf("the cases compiled alone but not together:\n%s\n", error);
         exit(2);
     }
     free(all);
 }
 
-/*
-THE REFERENCE: records of (name, bytes), as Metal gave them
-*/
 #define RECORDS_CAP 256
 typedef struct {
     char name[64];
@@ -556,7 +525,7 @@ typedef struct {
 } Record;
 static Record reference[RECORDS_CAP];
 static uint32_t reference_size = 0;
-static Record recorded[RECORDS_CAP]; // record mode: what this run got
+static Record recorded[RECORDS_CAP];
 static uint32_t recorded_size = 0;
 
 static void read_u32(FILE * f, uint32_t * v) {
@@ -624,12 +593,6 @@ static void save_reference(void) {
     printf("wrote %u records to %s\n", recorded_size, reference_path);
 }
 
-/*
-REJECTS: shaders outside the subset, in rejects.metal, which T1 must refuse
-with the message in their "// why:" line, on every platform. Many are fine
-MSL, so this catches the subset growing by accident on the platform that
-runs them as they are: what isn't refused must be translated too
-*/
 static uint32_t failures = 0;
 
 static void run_rejects(void) {
@@ -683,25 +646,21 @@ static void run_rejects(void) {
         refused == total ? "pass" : "FAIL", "rejects", refused, total);
 }
 
-/*
-THE CHECKS: each case's setup makes its passes and says what to read back
-after a frame, and how to compare it
-*/
 typedef uint8_t ExpectKind;
 enum {
-    EXPECT_PIXELS, // rgba8, tolerance per channel (of 255)
-    EXPECT_MATH_FLOATS, // float_tests, their own tolerances
-    EXPECT_MATH_INTS, // int_tests
-    EXPECT_WORDS, // 4-byte words, exactly
+    EXPECT_PIXELS,
+    EXPECT_MATH_FLOATS,
+    EXPECT_MATH_INTS,
+    EXPECT_WORDS,
 };
 
 #define EXPECTS_CAP 64
 typedef struct {
     char name[64];
     ExpectKind kind;
-    uint32_t tex; // or T1_TEX_NONE
+    uint32_t tex;
     T1Buf buf;
-    uint32_t size; // bytes
+    uint32_t size_bytes;
     uint32_t tolerance;
     uint32_t read;
     uint8_t * got;
@@ -710,7 +669,7 @@ typedef struct {
 static Expect expects[EXPECTS_CAP];
 static uint32_t expects_size = 0;
 
-static uint32_t passes[256]; // of the phase running, deleted after it
+static uint32_t passes[256];
 static uint32_t passes_size = 0;
 
 static uint8_t recording = 0;
@@ -732,7 +691,7 @@ static Expect * new_expect(const char * name, ExpectKind kind) {
 static void expect_pixels(const char * name, T1Tex tex, uint32_t tolerance) {
     Expect * e = new_expect(name, EXPECT_PIXELS);
     e->tex = tex;
-    e->size = SIDE * SIDE * 4;
+    e->size_bytes = SIDE * SIDE * 4;
     e->tolerance = tolerance;
 }
 
@@ -741,7 +700,7 @@ static void expect_buf(
 {
     Expect * e = new_expect(name, kind);
     e->buf = buf;
-    e->size = size;
+    e->size_bytes = size;
 }
 
 static uint32_t keep_pass(uint32_t pass) {
@@ -749,7 +708,6 @@ static uint32_t keep_pass(uint32_t pass) {
     return pass;
 }
 
-// A section that didn't compile: its case fails, its passes aren't made
 static uint8_t compiled(const char * section) {
     const Section * s = section_named(section);
     if (s == NULL) {
@@ -862,10 +820,9 @@ static void setup_switch_fallthrough(void) {
     expect_buf("switch_fallthrough", EXPECT_WORDS, out, 8 * 4);
 }
 
-#define LAYOUT_BYTES 1024 // more than 2 T1TLayouts (208 bytes each in MSL)
+#define LAYOUT_BYTES 1024
 static void setup_layout(void) {
     if (!compiled("layout")) { return; }
-    // every word a different float, so a misplaced member shows
     float words[LAYOUT_BYTES / 4];
     for (uint32_t w = 0; w < LAYOUT_BYTES / 4; w++) {
         words[w] = (float)(w + 1) * 0.5f;
@@ -873,11 +830,7 @@ static void setup_layout(void) {
     T1Buf in = new_buf(LAYOUT_BYTES);
     T1_buf_write(in, 0, words, LAYOUT_BYTES);
     T1Buf flat = new_buf(2 * 64 * 4);
-    /*
-    out starts as a copy of in: a struct's padding is only written by a
-    copy of the whole struct, and only on some backends, so it's the same
-    either way
-    */
+    // a struct's padding is written only by whole-struct copies, on some backends
     T1Buf out = new_buf(LAYOUT_BYTES);
     T1_buf_write(out, 0, words, LAYOUT_BYTES);
     uint32_t pass = compute_threads(
@@ -939,7 +892,6 @@ static void setup_depth(void) {
     uint32_t pipeline = new_draw_pipeline(
         "t1t_depth_vertex", "t1t_color_fragment",
         T1_BLEND_NONE, T1_CULL_NONE);
-    // the green quad, then the others, sharing one depth buffer
     uint32_t first = draw(pipeline, target, 6);
     T1_pass_set_u32(first, "depth_tex", target);
     uint32_t rest = draw(pipeline, target, 24);
@@ -965,7 +917,6 @@ static void setup_mrt(void) {
 
 static void setup_sampling(void) {
     if (!compiled("sampling")) { return; }
-    // 4x4 pixels, each its own color
     uint8_t rgba[4 * 4 * 4];
     for (uint32_t p = 0; p < 16; p++) {
         rgba[p * 4 + 0] = (uint8_t)(p * 16);
@@ -1052,9 +1003,9 @@ static void setup_atomics(void) {
     T1Buf out = new_buf(ATOMIC_WORDS * 4);
     uint32_t start[ATOMIC_WORDS];
     memset(start, 0, sizeof(start));
-    start[1] = 0xFFFFFFFF; // the min's
-    start[4] = 0xFFFFFFFF; // the and's
-    start[59] = 3; // read by every thread
+    start[1] = 0xFFFFFFFF;
+    start[4] = 0xFFFFFFFF;
+    start[59] = 3;
     T1_buf_write(out, 0, start, sizeof(start));
     uint32_t pass = compute_threads(
         new_compute_pipeline("t1t_atomics_kernel"), 1024, 0);
@@ -1074,10 +1025,7 @@ static void setup_threadgroup_1d(void) {
     expect_buf("threadgroup_1d", EXPECT_WORDS, out, 1024 * 4);
 }
 
-/*
-Four threads, not constants: T1 must translate writes through indices the
-shader compiler can't see through
-*/
+// thread indices, not constants: the shader compiler mustn't see through them
 static void setup_indexed_writes(void) {
     if (!compiled("indexed_writes")) { return; }
     const uint32_t threads = 4;
@@ -1092,7 +1040,7 @@ static void setup_indexed_writes(void) {
     expect_buf("indexed_writes", EXPECT_WORDS, out, threads * 64 * 4);
 }
 
-// (a D3D buffer of 4 or 8 bytes is padded, it must still work)
+// a D3D buffer of 4 or 8 bytes is padded
 static void setup_small_named_buffers(void) {
     if (!compiled("small_named_buffers")) { return; }
     const uint32_t sizes[4] = {4, 8, 12, 16};
@@ -1188,7 +1136,6 @@ static uint32_t differing(float got, float metal, float tolerance) {
     return fabsf(got - metal) > tolerance * scale;
 }
 
-// prints at most this many lines a case
 #define DETAILS_CAP 8
 
 static void compare_math_floats(const Expect * e, const uint8_t * metal) {
@@ -1275,7 +1222,7 @@ static void compare_words(const Expect * e, const uint8_t * metal) {
     const uint32_t * got = (const uint32_t *)e->got;
     const uint32_t * ref = (const uint32_t *)metal;
     uint32_t bad = 0;
-    for (uint32_t w = 0; w < e->size / 4; w++) {
+    for (uint32_t w = 0; w < e->size_bytes / 4; w++) {
         if (got[w] != ref[w]) {
             if (bad < DETAILS_CAP) {
                 float got_f;
@@ -1291,10 +1238,10 @@ static void compare_words(const Expect * e, const uint8_t * metal) {
         }
     }
     if (bad == 0) {
-        printf("pass  %-22s %u words\n", e->name, e->size / 4);
+        printf("pass  %-22s %u words\n", e->name, e->size_bytes / 4);
     } else {
         printf("FAIL  %-22s %u of %u words differ (above, as int / float)\n",
-            e->name, bad, e->size / 4);
+            e->name, bad, e->size_bytes / 4);
         failures++;
     }
 }
@@ -1305,7 +1252,6 @@ static void write_ppm(const char * name, const char * which, const uint8_t * rgb
     snprintf(path, sizeof(path), "%s/%s_%s.ppm", failures_dir, name, which);
     FILE * f = fopen(path, "wb");
     if (f == NULL) { return; }
-    // scaled up 8 times, rgb (alpha isn't shown)
     const uint32_t scale = 8;
     fprintf(f, "P6\n%u %u\n255\n", SIDE * scale, SIDE * scale);
     for (uint32_t y = 0; y < SIDE * scale; y++) {
@@ -1357,12 +1303,12 @@ static void compare_pixels(const Expect * e, const uint8_t * metal) {
 
 static void compare_expect(const Expect * e) {
     if (recording) {
-        record(e->name, e->got, e->size);
+        record(e->name, e->got, e->size_bytes);
         printf("recorded %s\n", e->name);
         return;
     }
     const Record * metal = reference_named(e->name);
-    if (metal == NULL || metal->size != e->size) {
+    if (metal == NULL || metal->size != e->size_bytes) {
         printf("FAIL  %-22s %s: record it on a Mac\n", e->name,
             metal == NULL ? "not in the reference" : "a different size");
         failures++;
@@ -1380,10 +1326,10 @@ static void compare_expect(const Expect * e) {
 static void start_reads(void) {
     for (uint32_t x = 0; x < expects_size; x++) {
         Expect * e = &expects[x];
-        e->got = malloc(e->size);
+        e->got = malloc(e->size_bytes);
         e->read = e->tex != T1_TEX_NONE ?
             T1_tex_read_start(e->tex, 0, 0, SIDE, SIDE) :
-            T1_buf_read_start(e->buf, 0, e->size);
+            T1_buf_read_start(e->buf, 0, e->size_bytes);
         if (e->read == T1_BUF_READ_NONE) {
             printf("can't read back %s (T1_BUF_READS_CAP?)\n", e->name);
             exit(2);
@@ -1391,7 +1337,6 @@ static void start_reads(void) {
     }
 }
 
-// 1 when every read is done
 static uint8_t finish_reads(void) {
     uint8_t all = 1;
     for (uint32_t x = 0; x < expects_size; x++) {
@@ -1413,12 +1358,8 @@ static void delete_passes(void) {
     passes_size = 0;
 }
 
-/*
-PERFORMANCE: each case runs alone for PERF_FRAMES frames, the first
-PERF_WARMUP of them not counted (T1_gpu_frame_us() is a frame or two
-behind), and keeps the fastest frame
-*/
 #define PERF_SIDE 1024
+// T1_gpu_frame_us() is a frame or two behind
 #define PERF_WARMUP 6
 #define PERF_FRAMES 26
 
@@ -1429,7 +1370,6 @@ static T1Tex perf_source = T1_TEX_NONE;
 
 static void perf_resources(void) {
     perf_out = new_buf(PERF_SIDE * PERF_SIDE * 4);
-    // 1024 T1TLayouts, of whatever floats
     uint32_t layouts_size = 1024 * 256;
     float * words = malloc(layouts_size);
     for (uint32_t w = 0; w < layouts_size / 4; w++) {
@@ -1520,11 +1460,10 @@ static void perf_opaque(void) {
 typedef struct {
     const char * name;
     void (* setup)(void);
-    uint64_t us; // the fastest frame
-    int32_t unit; // perf_cases[unit] is what it's compared to, -1: it's one
+    uint64_t us;
+    int32_t unit;
 } PerfCase;
 
-// the first is the frame's own cost, the second the unit
 static PerfCase perf_cases[] = {
     {"empty", perf_empty, 0, -1},
     {"alu", perf_alu, 0, -1},
@@ -1659,7 +1598,6 @@ int main(int argc, char ** argv) {
     T1_window_open(window_tex, &fatal_error);
     if (fatal_error != NULL) { fail_fatal("T1_window_open"); }
     T1_window_set_pause_when_hidden(0);
-    // stays for every phase: the window shows black
     T1_pass_new_clear(window_tex, 0.0f, 0.0f, 0.0f, 1.0f);
 
     for (uint32_t s = 0; s < sizeof(check_setups) / sizeof(check_setups[0]); s++) {
@@ -1674,7 +1612,7 @@ int main(int argc, char ** argv) {
         frame++;
         if (phase == PHASE_CHECK) {
             if (frame == 1) {
-                start_reads(); // of what the next frame's passes leave
+                start_reads();
             } else if (finish_reads() || frame > 600) {
                 for (uint32_t x = 0; x < expects_size; x++) {
                     if (!expects[x].done) {
@@ -1690,7 +1628,7 @@ int main(int argc, char ** argv) {
                     perf_cases[0].setup();
                     phase = PHASE_PERF;
                 } else {
-                    if (perf) { compare_perf(); } // says it didn't compile
+                    if (perf) { compare_perf(); }
                     phase = PHASE_DONE;
                 }
             }
