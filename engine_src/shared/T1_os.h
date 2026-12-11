@@ -1,8 +1,3 @@
-/*
-These functions are not defined in the 'shared' folder but
-they must be implemented by .c files specific to
-your platform
-*/
 
 #ifndef T1_OS_H
 #define T1_OS_H
@@ -10,13 +5,7 @@ your platform
 #include "T1_stdint.h"
 #include "T1_macro_settings.h"
 
-/*
-The platform T1 is built for, as the compiler says: one of these is
-T1_ACTIVE, the rest T1_INACTIVE. Its layer is in engine_src/ (shared_apple/
-and macos/, windows/, web/), shared/ code reaches it only through this header
-*/
 #if defined(__wasm__)
-// the browser: WebAssembly in a web page, its window a canvas
 #define T1_PLATFORM_APPLE T1_INACTIVE
 #define T1_PLATFORM_WINDOWS T1_INACTIVE
 #define T1_PLATFORM_WEB T1_ACTIVE
@@ -25,7 +14,7 @@ and macos/, windows/, web/), shared/ code reaches it only through this header
 #define T1_PLATFORM_WINDOWS T1_ACTIVE
 #define T1_PLATFORM_WEB T1_INACTIVE
 #elif defined(__APPLE__)
-#include <TargetConditionals.h> // TARGET_OS_OSX (macOS: 1, iOS: 0)
+#include <TargetConditionals.h>
 #define T1_PLATFORM_APPLE T1_ACTIVE
 #define T1_PLATFORM_WINDOWS T1_INACTIVE
 #define T1_PLATFORM_WEB T1_INACTIVE
@@ -42,17 +31,17 @@ void T1_os_macos_init(void);
 #error "T1's only Apple layer is macOS's"
 #endif
 #elif T1_PLATFORM_WINDOWS == T1_ACTIVE
-// loads the DLLs the rest of the platform layer calls, after T1_os_init()
+// after T1_os_init()
 void T1_os_windows_init(char ** const fatal_error);
 #elif T1_PLATFORM_WEB == T1_ACTIVE
 #else
 #error
 #endif
 
-// Needs T1_mem_init()
+// after T1_mem_init()
 void T1_os_init(void);
 
-// The OS's memory page size, before T1_os_init()
+// works before T1_os_init()
 u32 T1_os_get_page_size(void);
 
 f32 T1_os_get_screen_backing_scale_factor(void);
@@ -77,7 +66,6 @@ void T1_os_get_res_dir(
     c8 * recip,
     u32 recip_cap);
 
-// a root directory where we're allowed to write
 void T1_os_get_writables_dir(
     c8 * recipient,
     u32 recipient_size);
@@ -115,10 +103,7 @@ void T1_os_audio_start_loop(void);
 #error
 #endif
 
-/*
-Reads up to recip_cap bytes of the file into recip and puts a 0 after them
-(so recip has room for recip_cap + 1), *recip_size gets how many were read
-*/
+// writes a 0 after the bytes read: recip needs room for recip_cap + 1
 void T1_os_read_file(
     const c8 * filepath,
     c8 * recip,
@@ -142,18 +127,12 @@ void T1_os_start_thread(
     void *(*function_to_run)(void *),
     void * argument);
 u64 T1_os_get_T1_thread_id(char ** const fatal_error);
-/*
-A thread that ends gives its T1 thread id back, for the next thread to get:
-T1 thread ids index per-thread state (the objc autorelease pools), so
-without this only so many threads could ever start
-*/
+// a thread that ends must give its id back, or only so many threads can ever start
 void T1_os_forget_raw_thread_id(u64 raw_in);
 u64 T1_os_raw_thread_id_to_T1_thread_id(
     u64 raw_in,
     char ** const fatal_error);
-/*
-Mutexes are the platform layer's (pthreads, Windows' SRW locks), not recursive
-*/
+// mutexes aren't recursive
 #define T1_MUTEXES_CAP 50
 u32 T1_os_init_mutex_and_return_id(void);
 
@@ -164,23 +143,14 @@ void T1_os_mutex_lock(u32 mutex_id);
 
 void T1_os_mutex_unlock(u32 mutex_id);
 
-// Microseconds since some moment (boot): for durations, not dates
+// since boot: for durations, not dates
 u64 T1_os_get_current_time_us(void);
 
-// text to the error output (stderr), as it is: no newline added
 void T1_os_write_error(const char * text);
 
-/*
-T1_font_set_language()'s code: letters, digits and '-', shorter than
-T1_FONT_LANGUAGE_CAP; "" is the system's language
-*/
 #define T1_FONT_LANGUAGE_CAP 16
 void T1_os_font_set_language(const char * code);
 
-/*
-T1_font_glyph(), its arguments checked (a codepoint, not a surrogate; size
-above 0) and its outputs set to nothing. alpha NULL: only its measures
-*/
 void T1_os_font_glyph(
     u32 codepoint,
     f32 size,
@@ -206,13 +176,7 @@ void T1_os_gpu_generate_mipmaps_for_texture_array(
 #error
 #endif
 
-/*
-A part of a texture slice, at (x, y), w * h pixels (whole 4x4 blocks in a
-compressed array, but at its edge), from pixels in its array's format
-(T1_tex_format_bytes(format, w, h) of them, rows of the part): the platform
-copies what it needs before it returns (the caller may free them right away)
-and has them on the GPU by the next frame
-*/
+// the platform copies the pixels before it returns: the caller may free them
 void T1_os_gpu_write_tex_slice(
     s32 tex_array_i,
     s32 tex_slice_i,
@@ -222,13 +186,11 @@ void T1_os_gpu_write_tex_slice(
     u32 h,
     const u8 * pixels);
 
-// Whether this GPU samples BC1 and BC3 (0 before the GPU is up)
+// 0 before the GPU is up
 b8 T1_os_gpu_samples_bc(void);
 
-/*
-tex is deleted: the depth buffer passes with it as their "depth_tex" drew
-into goes too (a texture made later may get the same T1Tex)
-*/
+// also deletes the passes with it as their "depth_tex":
+// a texture made later may get the same T1Tex
 void T1_os_gpu_tex_deleted(u32 tex);
 
 #if T1_TEXTURES_ACTIVE == T1_ACTIVE
@@ -243,15 +205,12 @@ void T1_os_gpu_delete_texture_array(
 
 void T1_os_layer_start_window_resize(u64 timestamp);
 
-// no window needed
 void T1_os_gpu_init(char ** const fatal_error);
-// T1_os_gpu_init() succeeded
 u8 T1_os_gpu_active(void);
 u8 T1_os_gpu_lost(void);
 u64 T1_os_gpu_frame_us(void);
 const char * T1_os_gpu_name(void);
 
-// Opens the main window, presenting with the device from T1_os_gpu_init()
 void T1_os_window_open(char ** const fatal_error);
 
 void T1_os_gpu_try_shader_source(
@@ -263,44 +222,28 @@ void T1_os_gpu_try_shader_source(
 
 u8 T1_os_gpu_shaders_ready(void);
 
-/*
-Called for a new entry in T1_pipelines. If shaders are loaded, *good is 0
-when its functions don't exist in them, else they're checked on load.
-*/
 void T1_os_gpu_pipeline_added(s32 pipeline_i, u8 * good);
 void T1_os_gpu_pipeline_deleted(s32 pipeline_i);
 
-// GPU memory of size zeroed bytes for T1Buf buf_i
 void T1_os_gpu_buf_new(u32 buf_i, u64 size, u8 * good);
-// Copies data now, the GPU applies it before the next rendered frame
+// copies data now
 void T1_os_gpu_buf_write(
     u32 buf_i,
     u64 offset,
     const void * data,
     u64 size);
 void T1_os_gpu_buf_delete(u32 buf_i);
-// A read the next rendered frame encodes after its passes, its index or
-// T1_BUF_READ_NONE (see T1_buf_read_start())
 u32 T1_os_gpu_buf_read_start(u32 buf_i, u64 offset, u64 size);
-// A read of w * h rgba pixels of a texture, from (x, y)
 u32 T1_os_gpu_tex_read_start(u32 tex, u32 x, u32 y, u32 w, u32 h);
-// 1 once the read's frame is done and its bytes are copied to recip
 u8 T1_os_gpu_buf_read_finish(u32 read_i, void * recip);
 
-// Dispatches pending window/input events. If max_wait_us > 0, first waits up
-// to that long for one to arrive. Must be called from the main thread.
+// main thread only
 void T1_os_window_pump_events(const u64 max_wait_us);
 u8 T1_os_window_close_requested(void);
 u8 T1_os_window_visible(void);
-// Shows the T1Tex tex as large as it fits in the window, keeping its aspect
-// ratio, with black bands around it. Returns false if nothing was
-// presented.
 u8 T1_os_window_present(const u32 tex);
 
-// Waits until fewer than T1_FRAMES_CAP frames are in flight. False if the
-// GPU isn't ready to render.
 u8 T1_os_gpu_begin_frame(void);
-// Encodes the passes. Returns false if nothing was rendered.
 u8 T1_os_gpu_render_frame(void);
 
 #endif // T1_OS_H

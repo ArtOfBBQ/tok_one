@@ -6,24 +6,14 @@
 #include "T1_img.h"
 #include "T1_macro_settings.h"
 
-/*
-An array's format: what its updates take (T1_tex_new_rgba(), _bc1(),
-_bc3()) and, on a GPU that samples BC, how it keeps them. A GPU without BC
-keeps a BC array as rgba8 (release builds only, see T1_tex_new_bc1()) and
-decodes its updates (T1_bc.h). Arrays of one size but another format are
-arrays of their own. A BC array is only sampled (no pass draws or writes
-into it, no reads) and has one mip level. An A8 one too, and it's always
-T1_A8_TEXARRAY (T1_tex.h)
-*/
 typedef u8 T1TexFormat;
 enum {
     T1_TEX_FORMAT_RGBA8 = 0,
     T1_TEX_FORMAT_BC1,
     T1_TEX_FORMAT_BC3,
-    T1_TEX_FORMAT_A8, // one byte a pixel, sampled as white and it (alpha)
+    T1_TEX_FORMAT_A8,
 };
 
-// the bytes of a row of pixels (a compressed one: of a row of 4x4 blocks)
 u32 T1_tex_format_row_bytes(T1TexFormat format, u32 width);
 u32 T1_tex_format_bytes(T1TexFormat format, u32 width, u32 height);
 
@@ -38,8 +28,8 @@ typedef struct {
     u32 single_img_width;
     u32 single_img_height;
     u32 gpu_capacity;
-    T1TexFormat takes; // what its updates take
-    T1TexFormat format; // how the GPU keeps it (see T1TexFormat)
+    T1TexFormat takes;
+    T1TexFormat format;
     b8 deleted;
 } T1TexArray;
 
@@ -49,10 +39,6 @@ extern u32 T1_tex_arrays_size;
 void T1_tex_array_init(void);
 
 
-/*
-A slice in an array of this size that takes these updates, kept in this
-format (made if needed), its pixels unset
-*/
 T1Tex T1_tex_array_new_slice(
     u32 width,
     u32 height,
@@ -65,7 +51,6 @@ void T1_tex_array_delete_array(s32 array_i);
 
 void T1_tex_array_delete_slice(s32 array_i, s32 slice_i);
 
-// whether tex takes BC blocks (only sampled, on every GPU)
 b8 T1_tex_is_compressed(T1Tex tex);
 
 T1Tex T1_tex_new_rgba(u32 width, u32 height, char ** const fatal_error);

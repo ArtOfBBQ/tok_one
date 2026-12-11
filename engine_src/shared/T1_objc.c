@@ -343,7 +343,7 @@ void T1_objc_autorelease_pool_pop_internal_with_func(
     u64 prev_val = T1_objc_s->pushpop_stack[thread_id][sz-1];
     
     T1_assert(val == prev_val);
-    (void)val; (void)prev_val; // only used by T1_assert()
+    (void)val; (void)prev_val;
     
     T1_objc_autorelease_pool_pop_internal(pool);
 }
@@ -465,7 +465,6 @@ static u8 T1_objc_value_fits_encoding_in_register(
     uintptr_t value,
     const char * t)
 {
-    // discard 'qualifier prefixes' like const
     while (*t == 'r' || *t == 'n' || *t == 'N' ||
            *t == 'o' || *t == 'O' || *t == 'R' || *t == 'V')
     {
@@ -475,21 +474,18 @@ static u8 T1_objc_value_fits_encoding_in_register(
     const int64_t signed_value = (int64_t)value;
     
     switch (t[0]) {
-        // 64-bit
-        case 'Q': case 'q': // NSUInteger / NSInteger (long also encodes as q/Q on LP64)
-        case '*':           // char *
-        case '#':           // Class
-        case ':':           // SEL
-        case '^':           // any pointer
-        case '@':           // id, or '@?' for a block
+        case 'Q': case 'q': // long also encodes as q/Q on LP64
+        case '*':
+        case '#':
+        case ':':
+        case '^':
+        case '@':
             return 1;
-        // 32-bit
         case 'i':
             return value <= UINT32_MAX ||
                    (signed_value >= INT32_MIN && signed_value < 0);
         case 'I':
             return value <= UINT32_MAX;
-        // 16-bit
         case 's':
             return value <= UINT16_MAX || (signed_value >= INT16_MIN && signed_value < 0);
         case 'S':
@@ -497,13 +493,12 @@ static u8 T1_objc_value_fits_encoding_in_register(
         // arm64 BOOL / C99 bool
         case 'B':
             return value <= 1;
-        // 8-bit (on x86-64 BOOL is signed char, which encodes as 'c')
+        // on x86-64 BOOL is signed char, which encodes as 'c'
         case 'c':
             return value <= UINT8_MAX || (signed_value >= INT8_MIN && signed_value < 0);
         case 'C':
             return value <= UINT8_MAX;
-        // 'f', 'd' (wrong register file), '{' structs, '(' unions,
-        // '[' arrays, 'b' bitfields, 'v', '?' ...
+        // 'f', 'd' are in another register file
     }
     
     return 0;
@@ -512,23 +507,19 @@ static u8 T1_objc_value_fits_encoding_in_register(
 static u8 T1_objc_encoding_is_f64(
     const char * t)
 {
-    // discard 'qualifier prefixes' like const
     while (*t == 'r' || *t == 'n' || *t == 'N' ||
            *t == 'o' || *t == 'O' || *t == 'R' || *t == 'V')
     {
         t++;
     }
     
-    // 'd' is double, which on 64-bit Apple platforms is also CGFloat.
-    // 'f' (32-bit float) is NOT acceptable: the callee would read a
-    // 32-bit value from the register, but you passed a 64-bit double.
+    // not 'f': the callee would read 32 bits of the 64-bit double passed
     return t[0] == 'd' && t[1] == '\0';
 }
 
 static u8 T1_objc_encoding_is_representable_by_uintptr_t_in_register(
     const char * t)
 {
-    // discard 'qualifier prefixes' like const
     while (*t == 'r' || *t == 'n' || *t == 'N' ||
            *t == 'o' || *t == 'O' || *t == 'R' || *t == 'V')
     {
@@ -536,14 +527,14 @@ static u8 T1_objc_encoding_is_representable_by_uintptr_t_in_register(
     }
     
     switch (t[0]) {
-        case 'Q': case 'q': // 64-bit ints (NSUInteger / NSInteger)
-        case '*':           // char *
-        case '#':           // Class
-        case ':':           // SEL
-        case '^':           // any pointer: ^v, ^@, ^{struct=...}
+        case 'Q': case 'q':
+        case '*':
+        case '#':
+        case ':':
+        case '^':
         case 'B':           // BOOL, also 64-bit in register
             return 1;
-        case '@':           // id; also '@?' for a block
+        case '@':
             return 1;
         default:
             return 0;
@@ -560,7 +551,7 @@ static void assert_arg_f64(
     void * m = T1_objc_s->class_get_instance_method(
         T1_objc_s->object_get_class(recip), selector);
     s32 n = T1_objc_s->method_get_number_of_arguments(m);
-    T1_assert(n == (args_count + 2)); // n includes self and _cmd
+    T1_assert(n == (args_count + 2));
     char ret[16];
     T1_objc_s->method_get_return_type(
         m, ret, sizeof(ret));
@@ -597,7 +588,7 @@ static void assert_arg_uintptr_t(
     void * m = T1_objc_s->class_get_instance_method(
         T1_objc_s->object_get_class(recip), selector);
     s32 n = T1_objc_s->method_get_number_of_arguments(m);
-    T1_assert(n == (args_count + 2)); // n includes self and _cmd
+    T1_assert(n == (args_count + 2));
     char ret[16];
     T1_std_memset(ret, 0, 16);
     T1_objc_s->method_get_return_type(
@@ -803,11 +794,10 @@ f64 T1_objc_msg_get_f64(
         
         void * m = T1_objc_s->class_get_instance_method(
             T1_objc_s->object_get_class(recip), selector);
-        // use the class-method lookup if recip is a Class
         T1_assert(m != NULL);
         
         s32 n = T1_objc_s->method_get_number_of_arguments(m);
-        T1_assert(n == 2); // self and _cmd only
+        T1_assert(n == 2);
         
         char ret[16];
         T1_std_memset(ret, 0, 16);

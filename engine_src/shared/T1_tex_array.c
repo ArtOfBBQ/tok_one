@@ -31,8 +31,6 @@ void T1_tex_array_init(void) {
 void T1_tex_array_delete_array(
     s32 array_i)
 {
-    // array 0 too: e.g. an app's only texture, its window's, when the
-    // window gets a new size. T1_tex_array_new_slice() reuses it
     T1_assert(array_i >= 0 && (u32)array_i < T1_tex_arrays_size);
     for (u32 slice_i = 0; slice_i < T1_tex_arrays[array_i].images_size; slice_i++) {
         T1_assert(!T1_tex_arrays[array_i].images[slice_i].image.never_delete_me);
@@ -140,7 +138,6 @@ T1Tex T1_tex_array_new_slice(
             T1_tex_arrays[i].takes == takes &&
             T1_tex_arrays[i].format == format)
         {
-            // reuse a deleted slice if there is one, else append
             s16 slice_i = (s16)T1_tex_arrays[i].images_size;
             for (s16 j = 1; j < (s16)T1_tex_arrays[i].images_size; j++) {
                 if (T1_tex_arrays[i].images[j].deleted) {
@@ -149,7 +146,6 @@ T1Tex T1_tex_array_new_slice(
                 }
             }
             if (slice_i >= T1_TEX_SLICES_CAP) {
-                // this array is full, look for (or make) another one
                 continue;
             }
             T1_tex_set_array_i(&retval, i);
@@ -174,7 +170,6 @@ T1Tex T1_tex_array_new_slice(
     if (retval == T1_TEX_NONE) {
         s16 array_i = 0;
         if (takes == T1_TEX_FORMAT_A8) {
-            // (always the last array, one size at a time: T1_A8_TEXARRAY)
             array_i = T1_A8_TEXARRAY;
             if (
                 array_i < (s32)T1_tex_arrays_size &&
@@ -188,7 +183,6 @@ T1Tex T1_tex_array_new_slice(
                 T1_tex_arrays_size = (u32)array_i + 1;
             }
         } else {
-            // (the others, any array but the last)
             while (
                 array_i < (s32)T1_tex_arrays_size &&
                 (T1_tex_arrays[array_i].images_size > 0 ||
@@ -233,10 +227,6 @@ T1Tex T1_tex_array_new_slice(
     return retval;
 }
 
-/*
-A texture that takes updates in this format: kept that way, or (BC on a
-GPU without BC, release builds) as rgba8 its updates are decoded into
-*/
 static T1Tex T1_tex_new_taking(
     const u32 width,
     const u32 height,
@@ -281,12 +271,9 @@ static T1Tex T1_tex_new_taking(
 
     const s32 array_i = T1_tex_to_array_i(tex);
     if (format == T1_TEX_FORMAT_RGBA8) {
-        // blank until a pass draws to it or it's updated
         T1_os_gpu_update_capacity_if_needed(array_i);
         return tex;
     }
-    // (black, or transparent: a compressed or A8 one is never drawn into,
-    // only updated)
     const u32 bytes = T1_tex_format_bytes(format, width, height);
     u8 * zeros = T1_mem_malloc_managed(bytes);
     T1_std_memset(zeros, 0, bytes);
@@ -312,12 +299,7 @@ T1Tex T1_tex_new_a8(u32 width, u32 height, char ** const fatal_error) {
     return T1_tex_new_taking(width, height, T1_TEX_FORMAT_A8, fatal_error);
 }
 
-/*
-Whether (x, y, w, h) is a part of tex an update in this format can take:
-tex takes that format, and the part is inside it, in whole 4x4 blocks
-except where it reaches the edge (a compressed texture takes whole blocks,
-and every texture takes the same parts)
-*/
+// a compressed texture takes whole 4x4 blocks, and every format takes the same parts
 static b8 T1_tex_update_part_is_legal(
     const T1Tex tex,
     const T1TexFormat takes,
@@ -347,7 +329,6 @@ static b8 T1_tex_update_part_is_legal(
         (h % 4 == 0 || y + h == tex_h);
 }
 
-// rgba8 pixels into an array kept as rgba8
 static void T1_tex_write_rgba(
     const T1Tex tex,
     const u32 x,
@@ -357,7 +338,7 @@ static void T1_tex_write_rgba(
     const u8 * rgba)
 {
     const s32 array_i = T1_tex_to_array_i(tex);
-    // (the platform copies what it needs: rgba is the caller's again)
+    // the platform copies what it needs: rgba is the caller's again
     T1_os_gpu_write_tex_slice(
         array_i, T1_tex_to_slice_i(tex), x, y, width, height, rgba);
 
@@ -385,8 +366,6 @@ void T1_tex_update_from_rgba(
     T1_tex_write_rgba(tex, x, y, width, height, rgba);
 }
 
-// BC1 or BC3 blocks (or A8 bytes): as they are, or decoded where they're
-// kept as rgba8
 static void T1_tex_update_from_blocks(
     const T1Tex tex,
     const T1TexFormat takes,
@@ -438,7 +417,6 @@ void T1_tex_update_from_bc3(
         tex, T1_TEX_FORMAT_BC3, x, y, width, height, bc3);
 }
 
-// (as they are: an A8 array is always kept as A8)
 void T1_tex_update_from_a8(
     T1Tex tex,
     u32 x,

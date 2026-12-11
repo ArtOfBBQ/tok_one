@@ -4,20 +4,6 @@
 #include "T1_mem.h"
 #include "T1_std.h"
 
-/*
-How it works:
-Literals and the starts of delimited rules go into a trie. A run is alive
-while every byte so far was in its sets, which a bitmask of the runs can
-track. So a state of the merged machine is (trie node or none, alive runs),
-and T1_token_build() finds every reachable state with one table row each.
-Bytes that behave the same in every rule share a column (a byte class),
-which keeps the table small.
-
-At every position, T1_token_run() follows the table until it hits the dead
-state, remembering the longest match it passed (a delimited rule's match
-reaches up to its stop text, found by scanning on).
-*/
-
 #define TOKENIZERS_CAP 16
 #define RUNS_CAP 32
 #define NONE UINT32_MAX
@@ -33,9 +19,9 @@ enum {
 };
 
 typedef struct {
-    c8 * stop; // delimited only, owned
+    c8 * stop;
     u32 kind;
-    u32 start_size; // delimited only
+    u32 start_size;
     u32 stop_size;
     c8 escape;
     u8 stop_in_token;
@@ -46,13 +32,13 @@ typedef struct {
 typedef struct {
     u32 first_child;
     u32 next_sibling;
-    u32 literal_rule;   // NONE or the first literal ending here
-    u32 delimited_rule; // NONE or the first delimited rule starting here
+    u32 literal_rule;
+    u32 delimited_rule;
     u8 byte;
 } TrieNode;
 
 typedef struct {
-    u32 rule; // NONE for unmatched bytes
+    u32 rule;
     u32 offset;
     u32 size;
     u32 line;
@@ -61,7 +47,7 @@ typedef struct {
 typedef struct {
     Rule * rules;
     TrieNode * nodes;
-    u64 run_first[RUNS_CAP][4]; // 256-bit byte sets
+    u64 run_first[RUNS_CAP][4];
     u64 run_rest[RUNS_CAP][4];
     u32 run_rule[RUNS_CAP];
     u32 rules_size;
@@ -70,16 +56,14 @@ typedef struct {
     u32 nodes_cap;
     u32 runs_size;
 
-    // made by T1_token_build()
-    u16 * next; // states_size rows of classes_size
-    u32 * state_accept;    // best literal or run rule, or NONE
-    u32 * state_delimited; // delimited rule to try, or NONE
+    u16 * next;
+    u32 * state_accept;
+    u32 * state_delimited;
     u32 states_size;
     u32 classes_size;
     u8 byte_class[256];
     b8 built;
 
-    // made by T1_token_run()
     const c8 * text;
     Token * tokens;
     u32 text_size;
@@ -87,9 +71,8 @@ typedef struct {
     u32 tokens_size;
     u32 tokens_cap;
     
-    // made by the first T1_token_value() after a run
-    c8 * values;         // each token's value and a 0
-    u32 * value_offsets; // where in values
+    c8 * values;
+    u32 * value_offsets;
 } Tokenizer;
 
 static Tokenizer * tokenizers[TOKENIZERS_CAP];
@@ -100,7 +83,6 @@ static Tokenizer * get(const u32 tz) {
     return tokenizers[tz - 1];
 }
 
-// Grows an array allocated with T1_mem_malloc_managed (or NULL)
 static void * grow(void * old, const u64 old_size, const u64 new_size) {
     T1_assert(new_size > old_size);
     void * new = T1_mem_malloc_managed(new_size);
@@ -161,7 +143,6 @@ static u32 find_child(const Tokenizer * t, const u32 node, const u8 byte) {
     return NONE;
 }
 
-// The trie node for text, made if needed
 static u32 trie_insert(Tokenizer * t, const c8 * text) {
     T1_assert(text != NULL && text[0] != '\0');
     u32 node = TRIE_ROOT;
@@ -184,7 +165,7 @@ static u32 new_rule(
     const u8 discard)
 {
     T1_assert(kind != T1_TOKEN_UNMATCHED);
-    free_build(t); // rules changed, so T1_token_build() again
+    free_build(t);
 
     if (t->rules_size >= t->rules_cap) {
         u32 new_cap = t->rules_cap * 2;
@@ -211,7 +192,6 @@ static b8 set_has(const u64 set[4], const u8 byte) {
     return (set[byte >> 6] >> (byte & 63)) & 1;
 }
 
-// "A-Za-z_" style: ranges and single bytes, '^' first negates
 static void parse_set(const c8 * text, u64 set[4]) {
     T1_assert(text != NULL);
     set[0] = set[1] = set[2] = set[3] = 0;
@@ -243,7 +223,7 @@ u32 T1_token_new(void) {
     for (u32 i = 0; i < TOKENIZERS_CAP; i++) {
         if (tokenizers[i] == NULL) { slot = i; break; }
     }
-    T1_assert(slot != NONE); // more than TOKENIZERS_CAP at once
+    T1_assert(slot != NONE);
     if (slot == NONE) { T1_crash("T1_token_new(): too many tokenizers"); }
 
     Tokenizer * t = T1_mem_malloc_managed(sizeof(Tokenizer));
@@ -253,7 +233,7 @@ u32 T1_token_new(void) {
     t->rules = T1_mem_malloc_managed(sizeof(Rule) * t->rules_cap);
     t->nodes_cap = 256;
     t->nodes = T1_mem_malloc_managed(sizeof(TrieNode) * t->nodes_cap);
-    new_node(t, 0); // TRIE_ROOT
+    new_node(t, 0);
     t->tokens_cap = 1024;
     t->tokens = T1_mem_malloc_managed(sizeof(Token) * t->tokens_cap);
 
@@ -382,11 +362,6 @@ void T1_token_build(const u32 tz) {
     u8 class_rep[256];
     build_byte_classes(t, class_rep);
 
-    /*
-    The states found so far, (node, mask) each, node being nodes_size for
-    "no trie node". node_first_state and state_next_same_node chain the
-    states by node, to find a state that already exists.
-    */
     u32 none_node = t->nodes_size;
     u32 * node_first_state =
         T1_mem_malloc_managed(sizeof(u32) * (t->nodes_size + 1));
@@ -402,7 +377,6 @@ void T1_token_build(const u32 tz) {
     t->state_accept = T1_mem_malloc_managed(sizeof(u32) * states_cap);
     t->state_delimited = T1_mem_malloc_managed(sizeof(u32) * states_cap);
 
-    // DEAD_STATE, then START_STATE
     for (u32 s = 0; s < 2; s++) {
         state_node[s] = s == DEAD_STATE ? none_node : TRIE_ROOT;
         state_mask[s] = 0;
@@ -416,7 +390,6 @@ void T1_token_build(const u32 tz) {
         t->next[DEAD_STATE * t->classes_size + c] = DEAD_STATE;
     }
 
-    // states_size grows while we fill in each state's row
     for (u32 s = START_STATE; s < t->states_size; s++) {
         for (u32 c = 0; c < t->classes_size; c++) {
             u8 b = class_rep[c];
@@ -475,7 +448,7 @@ void T1_token_build(const u32 tz) {
                 state_next_same_node[target] = node_first_state[node];
                 node_first_state[node] = target;
 
-                // equally long matches go to the rule registered first
+                // Equally long matches go to the rule registered first
                 u32 accept = NONE;
                 u32 delimited = NONE;
                 if (node != none_node) {
@@ -502,7 +475,6 @@ void T1_token_build(const u32 tz) {
     t->built = 1;
 }
 
-// Where a delimited token whose body starts at i ends
 static u32 delimited_end(
     const Rule * r,
     const c8 * text,
@@ -554,7 +526,7 @@ void T1_token_run(
     const u64 text_size_u64)
 {
     Tokenizer * t = get(tz);
-    T1_assert(t->built); // T1_token_build() after the last rule
+    T1_assert(t->built);
     T1_assert(text != NULL || text_size_u64 == 0);
     T1_assert(text_size_u64 < UINT32_MAX);
 
@@ -581,7 +553,6 @@ void T1_token_run(
 
             u32 accept = t->state_accept[state];
             if (accept != NONE) {
-                // i only grows, so a later match is a longer one
                 best_end = i;
                 best_rule = accept;
             }
@@ -601,7 +572,6 @@ void T1_token_run(
         }
 
         if (best_rule == NONE) {
-            // a byte no rule matches, merged with unmatched ones before it
             Token * last = t->tokens_size > 0 ?
                 &t->tokens[t->tokens_size - 1] : NULL;
             if (
@@ -653,7 +623,6 @@ u32 T1_token_line(const u32 tz, const u32 i) {
     return i < t->tokens_size ? t->tokens[i].line : t->end_line;
 }
 
-// A delimited token's text between start and stop, other tokens' whole text
 static void value_range(
     const Tokenizer * t,
     const u32 i,
@@ -680,7 +649,7 @@ static void value_range(
         T1_std_are_equal_strings_of_length(
             *text + to - r->stop_size, r->stop, r->stop_size))
     {
-        to -= r->stop_size; // it ends with stop, not with the text
+        to -= r->stop_size;
     }
     *text += r->start_size;
     *size = to - r->start_size;
@@ -718,7 +687,7 @@ b8 T1_token_equals(const u32 tz, const u32 i, const c8 * str) {
     u32 size;
     value_range(get(tz), i, &text, &size);
     for (u32 j = 0; j < size; j++) {
-        if (str[j] != text[j]) { return 0; } // also stops at str's end
+        if (str[j] != text[j]) { return 0; }
     }
     return str[size] == '\0';
 }
@@ -751,7 +720,7 @@ f64 T1_token_parse_f64(const u32 tz, const u32 i, u8 * good) {
         at += 1;
     }
 
-    // up to 19 significant digits fit a u64, later ones only scale
+    // Up to 19 significant digits fit a u64, later ones only scale
     u64 mantissa = 0;
     u32 mantissa_digits = 0;
     s32 exp10 = 0;
@@ -799,7 +768,7 @@ f64 T1_token_parse_f64(const u32 tz, const u32 i, u8 * good) {
     }
     if (at != n) { return 0.0; }
 
-    // not correctly rounded in the last bit, fine for assets
+    // Not correctly rounded in the last bit, fine for assets
     f64 result = (f64)mantissa;
     if (mantissa != 0) {
         s32 e = exp10 < 0 ? -exp10 : exp10;
@@ -837,7 +806,7 @@ s64 T1_token_parse_s64(const u32 tz, const u32 i, u8 * good) {
         at += 2;
     }
 
-    // the largest magnitude: INT64_MAX, or one more if negative
+    // The largest magnitude: INT64_MAX, or one more if negative
     const u64 limit = (u64)INT64_MAX + negative;
     u64 value = 0;
     u32 digits = 0;
@@ -853,7 +822,7 @@ s64 T1_token_parse_s64(const u32 tz, const u32 i, u8 * good) {
         } else {
             return 0;
         }
-        if (value > (limit - d) / base) { return 0; } // overflow
+        if (value > (limit - d) / base) { return 0; }
         value = value * base + d;
         digits += 1;
     }

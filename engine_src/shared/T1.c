@@ -9,7 +9,6 @@
 
 u32 T1_tex_read_start(T1Tex tex, u32 x, u32 y, u32 w, u32 h) {
     T1_assert(tex != T1_TEX_NONE);
-    // (a compressed texture can't be read back)
     T1_assert(!T1_tex_is_compressed(tex));
     T1_assert(T1_TEX_ARRAY_I(tex) < T1_TEXARRAYS_CAP);
     T1_assert(w > 0 && h > 0);
@@ -115,7 +114,6 @@ void T1_font_glyph(
     *top = 0.0f;
     *advance = 0.0f;
     *good = 0;
-    // (UTF-16's surrogates are no codepoints)
     if (
         codepoint > 0x10FFFFu ||
         (codepoint >= 0xD800u && codepoint <= 0xDFFFu) ||
@@ -128,7 +126,6 @@ void T1_font_glyph(
 }
 
 void T1_font_set_language(const char * language) {
-    // a BCP 47 code: letters, digits and '-', short (else the system's)
     char code[T1_FONT_LANGUAGE_CAP];
     code[0] = '\0';
     if (language != NULL) {

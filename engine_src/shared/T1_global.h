@@ -5,12 +5,6 @@
 #include "T1_types_gpucpu.h"
 #include "T1_types_public.h"
 
-/*
-Window positions and sizes are in T1's screen space, which is macOS's: (0, 0)
-is the bottom left and (width, height) the top right. Other platform layers
-convert to it.
-*/
-
 typedef struct {
     T1GPUFrameConsts frame_consts;
     

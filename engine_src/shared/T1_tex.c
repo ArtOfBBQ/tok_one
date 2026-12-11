@@ -13,8 +13,7 @@ void T1_tex_set_array_i(
     T1Tex * recip,
     s16 newval)
 {
-    // 31 itself is possible but reserved for
-    // "write to depth array"
+    // 31 is reserved for "write to depth array"
     T1_assert(newval <= 31);
     *recip &= 0x07FF;
     *recip |= (newval << 11);

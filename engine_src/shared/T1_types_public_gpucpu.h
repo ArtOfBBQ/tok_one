@@ -7,11 +7,9 @@
 #endif
 
 #define T1_TEX_NONE 32109
-// a T1Tex is the index of a texture array and of a slice in it
 #define T1_TEX_ARRAY_I(tex) ((tex) >> 11)
 #define T1_TEX_SLICE_I(tex) ((tex) & 0x07FF)
 
-// where shaders find what passes bind, see T1_types_gpucpu.h
 #define T1_FRAME_CONSTS_I 7
 #define T1_PARAMS_I 9
 #define T1_PARAMS_CAP 8

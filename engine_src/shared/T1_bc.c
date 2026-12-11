@@ -5,11 +5,6 @@
 static s32 T1_bc_expand5(const u32 v) { return (s32)((v << 3) | (v >> 2)); }
 static s32 T1_bc_expand6(const u32 v) { return (s32)((v << 2) | (v >> 4)); }
 
-/*
-DECODING, as a GPU does: a colour block's 4 colours (c0 > c1), or for BC1
-with c0 <= c1 three (c0, c1, their middle) and transparent black. BC3's
-colour half is always the 4 colours. 16 rgba pixels, row by row
-*/
 static void T1_bc_decode_color(
     const u8 * restrict block,
     const b8 bc1,
@@ -46,7 +41,6 @@ static void T1_bc_decode_color(
     }
 }
 
-// BC3's alpha half into the 16 pixels' alpha
 static void T1_bc_decode_alpha(const u8 * restrict block, u8 * restrict px) {
     s32 a[8];
     a[0] = block[0];
@@ -89,7 +83,6 @@ void T1_bc_decode(
             } else {
                 T1_bc_decode_color(block, 1, px);
             }
-            // (the edge's blocks may stick out of the image)
             for (u32 y = 0; y < 4 && by * 4 + y < height; y++) {
                 u8 * row = rgba + ((u64)(by * 4 + y) * width + bx * 4) * 4;
                 const u32 xs = width - bx * 4 < 4 ? width - bx * 4 : 4;

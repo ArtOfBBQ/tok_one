@@ -3,12 +3,6 @@
 
 #include "T1_stdint.h"
 
-/*
-A table-driven tokenizer, documented in T1.h (TOKENS). The rules are merged
-into one state machine at T1_token_build(), so T1_token_run() costs one table
-lookup per byte however many rules there are.
-*/
-
 #define T1_TOKEN_UNMATCHED UINT32_MAX
 #define T1_TOKEN_END (UINT32_MAX - 1)
 

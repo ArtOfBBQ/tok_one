@@ -6,11 +6,7 @@
 #include "T1_std.h"
 #include "T1_os.h"
 
-/*
-THE AUDIO (see AUDIO in T1.h): T1 makes no sound itself, the client's fill
-makes every sample, on the platform's audio thread. fill and user are set
-once, before the device starts, so the audio thread only ever reads them
-*/
+// set once, before the device starts: the audio thread only reads them
 static T1AudioFill T1_audio_fill = NULL;
 static void * T1_audio_user = NULL;
 static u8 T1_audio_started = 0;

@@ -17,29 +17,26 @@ void * T1_std_memset(
     s32 value,
     u64 size_bytes);
 
-// dest and src may not overlap (asserted)
 void * T1_std_memcpy(
     void * restrict dest,
     const void * restrict src,
     u64 n_bytes);
 typedef union { f32 f; s32 s; } T1StdF32Bits;
 
-// x if x <= y, else y
 static inline f32 T1_std_minf(const f32 x, const f32 y) {
     T1StdF32Bits ux, uy, picked;
     ux.f = x;
     uy.f = y;
-    const s32 x_wins = -(s32)(x <= y); // all 1 bits or all 0
+    const s32 x_wins = -(s32)(x <= y);
     picked.s = (ux.s & x_wins) | (uy.s & ~x_wins);
     return picked.f;
 }
 
-// x if x > y, else y
 static inline f32 T1_std_maxf(const f32 x, const f32 y) {
     T1StdF32Bits ux, uy, picked;
     ux.f = x;
     uy.f = y;
-    const s32 x_wins = -(s32)(x > y); // all 1 bits or all 0
+    const s32 x_wins = -(s32)(x > y);
     picked.s = (ux.s & x_wins) | (uy.s & ~x_wins);
     return picked.f;
 }

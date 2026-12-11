@@ -7,10 +7,6 @@
 #error
 #endif
 
-/*
-Plain loops: the compiler turns them into vector stores (or a call to its
-own memset/memcpy) where the CPU has them, no intrinsics needed
-*/
 void * T1_std_memset(
     void * in,
     s32 value,

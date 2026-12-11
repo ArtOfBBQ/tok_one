@@ -9,7 +9,6 @@
 
 T1Pass * T1_passes = NULL;
 u32 T1_passes_size = 0;
-// ids are never reused
 static u32 T1_pass_next_id = 1;
 
 void T1_pass_init(void) {
@@ -155,7 +154,6 @@ void T1_pass_set_u32(u32 pass, const char * property, u32 value) {
     
     for (u32 j = 0; j < T1_PASS_PROPERTIES_SIZE; j++) {
         if (T1_std_are_equal_strings(T1_pass_properties[j].name, property)) {
-            // (a pass can't draw or write into a compressed texture)
             T1_assert(
                 value == T1_TEX_NONE ||
                 !(T1_std_are_equal_strings_of_length(property, "color_tex", 9) ||

@@ -26,7 +26,7 @@ u64 T1_os_raw_thread_id_to_T1_thread_id(
 {
     if (*fatal_error != 0) { return UINT64_MAX; }
     
-    T1_assert(raw_in != 0); // 0 marks a free slot
+    T1_assert(raw_in != 0);
     T1_os_mutex_lock(T1_os_s->thread_id_map_mutex_id);
     u64 out = UINT64_MAX;
     for (u64 i = 0; i < T1_os_s->thread_id_map_size; i++) {
@@ -36,7 +36,6 @@ u64 T1_os_raw_thread_id_to_T1_thread_id(
         }
     }
     
-    // a slot an ended thread gave back (see T1_os_forget_raw_thread_id())
     for (u64 i = 0; out == UINT64_MAX && i < T1_os_s->thread_id_map_size; i++) {
         if (T1_os_s->thread_id_map[i] == 0) {
             T1_os_s->thread_id_map[i] = raw_in;
@@ -59,7 +58,7 @@ u64 T1_os_raw_thread_id_to_T1_thread_id(
 }
 
 void T1_os_forget_raw_thread_id(u64 raw_in) {
-    T1_assert(raw_in != 0); // 0 marks a free slot
+    T1_assert(raw_in != 0);
     T1_os_mutex_lock(T1_os_s->thread_id_map_mutex_id);
     for (u64 i = 0; i < T1_os_s->thread_id_map_size; i++) {
         if (T1_os_s->thread_id_map[i] == raw_in) {
@@ -71,7 +70,7 @@ void T1_os_forget_raw_thread_id(u64 raw_in) {
 }
 
 #define MAX_FILENAME_SIZE  512
-#define MAX_SEPARATOR_SIZE   3 // 2 characters and NULL terminator
+#define MAX_SEPARATOR_SIZE   3
 
 void T1_os_res_filename_to_pathfile(
     const char * filename,
@@ -120,8 +119,6 @@ void T1_os_writable_filename_to_pathfile(
 void T1_os_layer_start_window_resize(
     const u64 timestamp)
 {
-    // The client's objects stay, it decides what to do with them when
-    // T1_frame_resized() reports the new size
     T1_global->last_resize_request_us = timestamp;
 }
 

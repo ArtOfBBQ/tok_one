@@ -8,34 +8,13 @@
 #include "T1_types_public_gpucpu.h"
 #include "T1_tex.h"
 
-/*
-The subset, beyond plain C expressions and statements:
-- preprocessor lines (#define, #if..., #error, #pragma pack), no #include
-- typedef struct {...} Name; and struct Name {...};, no other typedefs
-- 32-bit numbers only: float(N), int(N), uint(N), bool, u32, s32, f32,
-  matrices floatNxN, no half, double or 8/16-bit types
-- constants at program scope: constant float table[4] = {...};
-- pointers only as buffer parameters, "const device Type * name" or
-  "constant Type * name", used as name[i] or passed on whole to a helper,
-  whose parameter has the same name and type as an entry point's buffer
-- no &addresses, ->, methods, templates (but as_type<T>(x)), samplers or
-  texture types: T1Textures and T1WriteTex through the T1_ helpers
-- matrices multiply with mul(v, m), not *
-- calls only to your own functions, macros, constructors and the builtins
-  below, which T1 knows how to translate
-- threadgroup memory only as "threadgroup Type name[N];" at the top of a
-  kernel's body, T1_threadgroup_barrier() only at the top of one too
-- what one language refuses or runs differently and T1 can't translate, see
-  THE PORTABILITY CHECK
-*/
-
 typedef u8 ShaderTokenKind;
 enum {
-    SK_SPACE, // never stored
+    SK_SPACE,
     SK_PREPROC,
     SK_IDENT,
     SK_NUMBER,
-    SK_ATTR, // [[ ... ]]
+    SK_ATTR,
     SK_PUNCT,
 };
 
@@ -70,7 +49,6 @@ static const c8 * const builtin_functions[] = {
     "T1_threadgroup_barrier",
 };
 
-// keywords that may stand before '(' without being a call
 static const c8 * const paren_keywords[] = {
     "if", "for", "while", "switch", "return",
 };
@@ -149,7 +127,7 @@ typedef struct {
 } Name;
 
 typedef struct {
-    u32 type_i; // token indices
+    u32 type_i;
     u32 name_i;
 } PtrParam;
 
@@ -157,7 +135,7 @@ typedef struct {
 
 typedef u8 Stage;
 enum {
-    STAGE_NONE, // a helper
+    STAGE_NONE,
     STAGE_VERTEX,
     STAGE_FRAGMENT,
     STAGE_KERNEL,
@@ -165,15 +143,15 @@ enum {
 
 typedef struct {
     PtrParam ptrs[PTRS_CAP];
-    u32 params_start[PARAMS_CAP]; // token ranges, end exclusive
+    u32 params_start[PARAMS_CAP];
     u32 params_end[PARAMS_CAP];
-    u8 param_global[PARAMS_CAP]; // a buffer, T1Textures or T1WriteTex
+    u8 param_global[PARAMS_CAP];
     u32 params_size;
-    u32 decl_start; // its first word
+    u32 decl_start;
     u32 name_i;
-    u32 params_open; // '('
+    u32 params_open;
     u32 params_close;
-    u32 body_open;   // '{'
+    u32 body_open;
     u32 body_close;
     u32 ptrs_size;
     b8 is_entry;
@@ -182,7 +160,7 @@ typedef struct {
 
 typedef struct {
     u32 name_i;
-    u32 body_open; // '{'
+    u32 body_open;
     u32 body_close;
 } StructDef;
 
@@ -201,17 +179,11 @@ typedef struct {
     c8 * error_recip;
     u32 error_recip_cap;
     u32 count;
-    /*
-    1 for tokens in an #elif or #else branch: they're checked like all
-    others, but brackets are matched in the first branches only (each
-    branch must open and close the same ones)
-    */
     u8 * secondary;
     const c8 * source;
 } Check;
 
 static u32 tz = 0;
-// what the translation is for: GLSL (both 0), HLSL or WGSL, see cat_name()
 static b8 hlsl_target = 0;
 static b8 wgsl_target = 0;
 
@@ -220,7 +192,6 @@ static void init_tokenizer(void) {
     T1_token_add_run(tz, " \t\r\n", " \t\r\n", SK_SPACE, 1);
     T1_token_add_delimited(tz, "//", "\n", 0, 0, SK_SPACE, 1);
     T1_token_add_delimited(tz, "/*", "*/", 0, 1, SK_SPACE, 1);
-    // a preprocessor line, a '\' at its end continues it
     T1_token_add_delimited(tz, "#", "\n", '\\', 0, SK_PREPROC, 0);
     T1_token_add_delimited(tz, "[[", "]]", 0, 1, SK_ATTR, 0);
     T1_token_add_run(tz, "A-Za-z_", "A-Za-z0-9_", SK_IDENT, 0);
@@ -283,7 +254,6 @@ static b8 is_type(const Check * c, const u32 i) {
         in_names(i, c->structs, c->structs_size));
 }
 
-// floatNxN
 static b8 is_matrix_type(const u32 i) {
     const c8 * t = T1_token_text(tz, i);
     return
@@ -293,7 +263,6 @@ static b8 is_matrix_type(const u32 i) {
         t[6] == 'x';
 }
 
-// "line N: why: token"
 static void report(Check * c, const u32 i, const c8 * why) {
     c->errors_size += 1;
     if (c->errors_size > ERRORS_CAP || c->error_recip == NULL) { return; }
@@ -314,7 +283,6 @@ static void report(Check * c, const u32 i, const c8 * why) {
     T1_std_strcat_cap(e, cap, why);
     T1_std_strcat_cap(e, cap, ": ");
 
-    // the token, up to 40 bytes of its first line
     c8 text[41];
     const c8 * t = T1_token_text(tz, i);
     u32 n = 0;
@@ -335,12 +303,11 @@ static b8 preproc_is(const u32 i, const c8 * directive) {
 }
 
 static void mark_secondary(Check * c) {
-    // per #if level, whether we're past its first branch
     u8 past_first[64];
     u32 levels = 0;
     u32 secondary_levels = 0;
     for (u32 i = 0; i < c->count; i++) {
-        if (preproc_is(i, "if")) { // also #ifdef, #ifndef
+        if (preproc_is(i, "if")) {
             if (levels < 64) { past_first[levels] = 0; }
             levels++;
         } else if (preproc_is(i, "elif") || preproc_is(i, "else")) {
@@ -358,12 +325,10 @@ static void mark_secondary(Check * c) {
     }
 }
 
-// A bracket that counts for matching
 static b8 is_bracket(const Check * c, const u32 i, const c8 * text) {
     return i < c->count && !c->secondary[i] && is_punct(i, text);
 }
 
-// The token after the one matching open (a '(', '{' or '['), or count
 static u32 after_match(
     const Check * c,
     const u32 open,
@@ -381,7 +346,6 @@ static u32 after_match(
     return c->count;
 }
 
-// Functions, structs, macros and the names of matrices
 static void collect(Check * c) {
     u32 depth = 0;
     for (u32 i = 0; i < c->count; i++) {
@@ -413,7 +377,6 @@ static void collect(Check * c) {
         }
 
         if (is(i, "struct") && kind(i + 1) == SK_IDENT) {
-            // struct Name {
             add_name(c->structs, &c->structs_size,
                 T1_token_text(tz, i + 1), T1_token_size(tz, i + 1));
             if (is_punct(i + 2, "{") && c->struct_defs_size < NAMES_CAP) {
@@ -424,7 +387,6 @@ static void collect(Check * c) {
             }
         }
         if (is(i, "typedef") && is(i + 1, "struct") && is_punct(i + 2, "{")) {
-            // typedef struct {...} Name;
             u32 name = after_match(c, i + 2, "{", "}");
             if (kind(name) == SK_IDENT) {
                 add_name(c->structs, &c->structs_size,
@@ -441,7 +403,6 @@ static void collect(Check * c) {
         if (is_bracket(c, i, "{")) { depth++; }
         if (is_bracket(c, i, "}") && depth > 0) { depth--; }
 
-        // a function definition: name ( ... ) {
         if (
             depth == 0 &&
             k == SK_IDENT &&
@@ -459,7 +420,6 @@ static void collect(Check * c) {
             f->body_close = after_match(c, close + 1, "{", "}") - 1;
             f->ptrs_size = 0;
 
-            // vertex/fragment/kernel among the words before the name
             f->is_entry = 0;
             f->stage = STAGE_NONE;
             f->decl_start = i;
@@ -473,7 +433,6 @@ static void collect(Check * c) {
             }
             f->is_entry = f->stage != STAGE_NONE;
 
-            // the parameters, split at commas outside brackets
             f->params_size = 0;
             u32 start = f->params_open + 1;
             u32 nesting = 0;
@@ -501,7 +460,6 @@ static void collect(Check * c) {
                 if (is_punct(j, ")") || is_punct(j, "]")) { nesting--; }
             }
 
-            // pointer parameters: ... Type * name [[...]]
             for (u32 j = f->params_open + 1; j < f->params_close; j++) {
                 if (
                     is_punct(j, "*") &&
@@ -515,7 +473,7 @@ static void collect(Check * c) {
                 }
             }
 
-            i = f->body_open - 1; // its body is depth 1
+            i = f->body_open - 1;
         }
     }
 }
@@ -536,7 +494,6 @@ static b8 is_defined_func(const Check * c, const u32 i) {
     return 0;
 }
 
-// The end of an operand: a name, number, ')' or ']'
 static b8 ends_operand(const u32 i) {
     return
         (kind(i) == SK_IDENT && !is(i, "return")) ||
@@ -545,10 +502,6 @@ static b8 ends_operand(const u32 i) {
         is_punct(i, "]");
 }
 
-/*
-The name an operand starting at i ends with: things[0].model ends with
-model. Not a name (UINT32_MAX) if it ends with an index or a call.
-*/
 static u32 operand_last_name(const Check * c, u32 i) {
     if (kind(i) != SK_IDENT) { return UINT32_MAX; }
     u32 last = i;
@@ -586,7 +539,6 @@ static void check_preproc(Check * c, const u32 i) {
 }
 
 static void check_attribute(Check * c, const u32 i) {
-    // [[ a, b(1) ]]: every name before a '(' or ',' must be known
     const c8 * t = T1_token_value(tz, i);
     while (*t != '\0') {
         while (*t == ' ' || *t == ',' || *t == '\t') { t++; }
@@ -614,11 +566,7 @@ static void check_attribute(Check * c, const u32 i) {
     }
 }
 
-/*
-Outside every function and struct: where "constant float table[4] = {...};"
-makes a constant (MSL needs program scope variables in the constant address
-space, other languages just call them const)
-*/
+// MSL needs program scope variables in the constant address space
 static b8 at_program_scope(const Check * c, const u32 i) {
     if (func_at(c, i) != NULL) { return 0; }
     for (u32 d = 0; d < c->struct_defs_size; d++) {
@@ -628,7 +576,6 @@ static b8 at_program_scope(const Check * c, const u32 i) {
     return 1;
 }
 
-// how many { of f's body i is inside (1: directly in the body)
 static u32 body_depth(const Check * c, const Func * f, const u32 i) {
     u32 depth = 0;
     for (u32 t = f->body_open; t < i; t++) {
@@ -645,11 +592,6 @@ static b8 is_atomic_call(const u32 i) {
             T1_token_text(tz, i), "T1_atomic_", 10);
 }
 
-/*
-T1_atomic_*(buffer, i, ...): the buffer must be a writable one of uints, in
-a kernel or a helper (helpers get the buffers of the entry point that calls
-them, and only a kernel's can be written)
-*/
 static void check_atomic_call(Check * c, const Func * f, const u32 i) {
     if (f == NULL || (f->is_entry && f->stage != STAGE_KERNEL)) {
         report(c, i, "T1_atomic_*() only in kernels and their helpers");
@@ -666,7 +608,6 @@ static void check_atomic_call(Check * c, const Func * f, const u32 i) {
         is(ptr->type_i, "uint32_t"));
     b8 writable = uints && is(ptr->type_i - 1, "device");
     for (u32 t = f->params_open; writable && t < ptr->type_i; t++) {
-        // (the const of this parameter: after the last comma before it)
         if (is_punct(t, ",") || is_punct(t, "(")) { writable = 1; }
         if (is(t, "const") && t + 2 == ptr->type_i) { writable = 0; }
     }
@@ -675,7 +616,6 @@ static void check_atomic_call(Check * c, const Func * f, const u32 i) {
     }
 }
 
-// threadgroup Type name[N]; at the top of a kernel's body
 static void check_threadgroup_decl(
     Check * c,
     const Func * f,
@@ -741,7 +681,6 @@ static void check_tokens(Check * c) {
                     "constants at program scope");
             }
 
-            // a call
             if (
                 is_punct(i + 1, "(") &&
                 !is_punct(i - 1, ".") &&
@@ -756,17 +695,14 @@ static void check_tokens(Check * c) {
                 report(c, i, "unknown function, not one T1 can translate");
             }
 
-            // methods: .sample(), .read(), ...
             if (is_punct(i - 1, ".") && is_punct(i + 1, "(")) {
                 report(c, i, "no methods, use the T1_ helpers");
             }
 
-            // templates, except as_type<T>()
             if (is_punct(i + 1, "<") && is_type(c, i)) {
                 report(c, i, "no templates");
             }
 
-            // a buffer, used as name[i] or passed on whole
             if (f != NULL && i > f->body_open && !is_punct(i - 1, ".")) {
                 for (u32 p = 0; p < f->ptrs_size; p++) {
                     if (!same_text(f->ptrs[p].name_i, i)) { continue; }
@@ -791,7 +727,6 @@ static void check_tokens(Check * c) {
             report(c, i, "no namespaces");
         } else if (is(i, "*")) {
             if (is_type(c, i - 1)) {
-                // a pointer: only buffer parameters
                 b8 buffer = 0;
                 if (in_params) {
                     for (u32 j = i; j > f->params_open; j--) {
@@ -824,7 +759,6 @@ static void check_tokens(Check * c) {
         }
     }
 
-    // a helper's buffer must have an entry point buffer's name and type
     for (u32 h = 0; h < c->funcs_size; h++) {
         const Func * helper = &c->funcs[h];
         if (helper->is_entry) { continue; }
@@ -853,7 +787,6 @@ static void check_tokens(Check * c) {
     }
 }
 
-// The subset's rules, without translating
 static void check_portable(Check * c);
 
 static void check_subset(
@@ -891,33 +824,18 @@ static void check_subset(
     T1_mem_free_managed(c);
 }
 
-/*
-TRANSLATION TO GLSL 4.50 FOR VULKAN
-
-Every entry point (vertex, fragment or kernel function) becomes its own
-GLSL unit: a prelude, then T1's settings and GPU headers and the shaders,
-without the other entry points and the helpers this one doesn't call. The
-text between tokens (spaces, comments) is copied as it is, tokens are kept,
-replaced or skipped.
-
-Comparisons of vectors become GLSL's greaterThan() etc., see VECTOR
-COMPARISONS IN GLSL.
-
-The layout a Vulkan backend must match:
-- set 0, binding n: buffer(n), a std430 storage buffer
-- set 1, binding 0: T1Textures, texture2DArray[T1_TEXARRAYS_CAP]
-- set 1, bindings 1 to 3: the samplers T1_nearest, T1_linear and
-  T1_linear_repeat
-- set 1, binding 4: a compute pass's write_tex, an rgba8 image2D
-- kernels: local size by their position's type (see kernel_group_size()),
-  and a push constant uvec3 with the grid's size, threads past it return
-  right away (not in a kernel with a T1_threadgroup_barrier(): its grid is
-  a multiple of its group)
-- vertex outputs are flipped in y (Vulkan's clip space points down), so a
-  backend flips its front face too
-- stage structs' members go in locations in their order (matrices take
-  one location per column), [[position]] is gl_Position / gl_FragCoord
-*/
+// The layout a Vulkan backend must match:
+// - set 0, binding n: buffer(n), a std430 storage buffer
+// - set 1, binding 0: T1Textures, texture2DArray[T1_TEXARRAYS_CAP]
+// - set 1, bindings 1 to 3: the samplers T1_nearest, T1_linear and
+//   T1_linear_repeat
+// - set 1, binding 4: a compute pass's write_tex, an rgba8 image2D
+// - kernels: a push constant uvec3 with the grid's size, threads past it
+//   return right away (not in a kernel with a T1_threadgroup_barrier())
+// - vertex outputs are flipped in y (Vulkan's clip space points down), so a
+//   backend flips its front face too
+// - stage structs' members go in locations in their order (matrices take
+//   one location per column)
 
 #include "T1_embedded_data.h"
 
@@ -959,7 +877,6 @@ static const c8 * const glsl_prelude =
     "vec2 fmod(vec2 a, float b) { return a - b * trunc(a / b); }\n"
     "vec3 fmod(vec3 a, float b) { return a - b * trunc(a / b); }\n"
     "vec4 fmod(vec4 a, float b) { return a - b * trunc(a / b); }\n"
-    // as_type<T>(x), by x's type
     "uint t1_as_uint(float x) { return floatBitsToUint(x); }\n"
     "uint t1_as_uint(int x) { return uint(x); }\n"
     "uint t1_as_uint(uint x) { return x; }\n"
@@ -971,10 +888,8 @@ static const c8 * const glsl_prelude =
     "float t1_as_float(float x) { return x; }\n"
     "uvec4 t1_as_uvec4(vec4 x) { return floatBitsToUint(x); }\n"
     "vec4 t1_as_vec4(uvec4 x) { return uintBitsToFloat(x); }\n"
-    // the T1 helpers, their first argument is the texture parameter
     "#define t1_tex_array(tex) "
         "t1_textures[nonuniformEXT(T1_TEX_ARRAY_I(tex))]\n"
-    // (the A8 array's red, its only channel, as white with that alpha)
     "vec4 t1_a8_of(uint array_i, vec4 s) {\n"
     "    return array_i == " T1_TEX_STR(T1_A8_TEXARRAY) "u ?\n"
     "        vec4(1.0f, 1.0f, 1.0f, s.r) : s;\n"
@@ -1015,7 +930,6 @@ static const c8 * const glsl_textures =
     "layout(set = 1, binding = 2) uniform sampler t1_linear_smp;\n"
     "layout(set = 1, binding = 3) uniform sampler t1_linear_repeat_smp;\n";
 
-// GLSL words and builtins that can't be names, they get a '_'
 static const c8 * const glsl_reserved[] = {
     "in", "out", "inout", "input", "output", "uniform", "buffer", "shared",
     "coherent", "readonly", "writeonly", "restrict", "layout", "centroid",
@@ -1032,7 +946,6 @@ static const c8 * const glsl_reserved[] = {
 
 static const c8 * hlsl_as_type_name(const u32 i);
 
-// the GLSL name of an as_type<> target
 static const c8 * glsl_type_name(const u32 i) {
     static const c8 * const map[][2] = {
         {"u32", "uint"}, {"uint", "uint"}, {"uint32_t", "uint"},
@@ -1066,21 +979,19 @@ static void buf_cat(Buf * b, const c8 * s) {
 
 typedef struct {
     Check * c;
-    Buf arena; // strings for the edits below
+    Buf arena;
     Buf * out;
-    // for all units
     u8 * g_skip;
     const c8 ** g_repl;
     const c8 ** g_pre;
     const c8 ** g_post;
-    // for the unit being made
     u8 * u_skip;
-    u8 * u_drop; // skipped with the text before it
+    u8 * u_drop;
     const c8 ** u_repl;
     const c8 ** u_pre;
     const c8 ** u_post;
-    u8 * reachable; // per function
-    u32 user_first_token; // the client's first, after T1's headers
+    u8 * reachable;
+    u32 user_first_token;
     b8 failed;
 } Gen;
 
@@ -1113,7 +1024,6 @@ static b8 needs_rename(const u32 i) {
     return 0;
 }
 
-// a name as it is in GLSL
 static void cat_name(Buf * b, const u32 i) {
     buf_cat_n(b, T1_token_text(tz, i), T1_token_size(tz, i));
     if (needs_rename(i)) { buf_cat(b, "_"); }
@@ -1126,11 +1036,10 @@ static u32 str_begin(Gen * g) {
 static const c8 * str_end(Gen * g, const u32 start) {
     buf_cat_n(&g->arena, "", 0);
     if (g->arena.overflow) { return ""; }
-    g->arena.size += 1; // keep the 0
+    g->arena.size += 1;
     return g->arena.data + start;
 }
 
-// *slot, then text after it
 static void add_text(Gen * g, const c8 ** slot, const c8 * text) {
     if (*slot == NULL) { *slot = text; return; }
     u32 s = str_begin(g);
@@ -1145,10 +1054,6 @@ static void fail(Gen * g, const u32 i, const c8 * why) {
 }
 
 static b8 is_cast(const Check * c, const u32 i) {
-    /*
-    After an operand, ( type ) is a call's argument list, except after
-    another cast: (float)(uint)x
-    */
     const b8 after_cast =
         i >= 3 &&
         is_punct(i - 1, ")") &&
@@ -1165,7 +1070,6 @@ static b8 is_cast(const Check * c, const u32 i) {
         is_punct(i + 3, "~"));
 }
 
-// The end (exclusive) of the unary expression starting at i
 static u32 unary_end(const Check * c, const u32 i) {
     if (
         is_punct(i, "-") || is_punct(i, "!") || is_punct(i, "~") ||
@@ -1183,7 +1087,7 @@ static u32 unary_end(const Check * c, const u32 i) {
         is_punct(i + 3, ">") &&
         is_punct(i + 4, "("))
     {
-        j = after_match(c, i + 4, "(", ")"); // as_type<T>(x)
+        j = after_match(c, i + 4, "(", ")");
     }
     while (j < c->count) {
         if (is_punct(j, "(") && kind(j - 1) == SK_IDENT) {
@@ -1199,7 +1103,6 @@ static u32 unary_end(const Check * c, const u32 i) {
     return j;
 }
 
-// Skips the parameters or arguments marked in drop, and their commas
 static void skip_list_items(
     Gen * g,
     const u32 * starts,
@@ -1211,7 +1114,6 @@ static void skip_list_items(
         if (drop[p]) {
             for (u32 t = starts[p]; t < ends[p]; t++) { g->g_skip[t] = 1; }
         }
-        // the comma after p stays if p stays and another one follows
         if (p + 1 < size) {
             b8 later_kept = 0;
             for (u32 q = p + 1; q < size; q++) {
@@ -1231,7 +1133,6 @@ static const Func * find_func(const Check * c, const u32 name_i) {
     return NULL;
 }
 
-// The edits every unit shares
 static void global_edits(Gen * g) {
     Check * c = g->c;
 
@@ -1239,9 +1140,9 @@ static void global_edits(Gen * g) {
         u32 k = kind(i);
 
         if (k == SK_PREPROC && preproc_is(i, "pragma")) {
-            g->g_skip[i] = 1; // #pragma pack, buffers are std430 anyway
+            g->g_skip[i] = 1;
         } else if (k == SK_ATTR) {
-            g->g_skip[i] = 1; // entry points and stage structs use them
+            g->g_skip[i] = 1;
         } else if (is(i, "static") || is(i, "inline")) {
             g->g_skip[i] = 1;
         } else if (is(i, "constexpr")) {
@@ -1256,7 +1157,6 @@ static void global_edits(Gen * g) {
                 g->g_repl[i] = hlsl_target ? "static const" : "const";
             }
         } else if (is(i, "constant") && at_program_scope(c, i)) {
-            // (as above)
             if (is(i + 1, "const")) {
                 if (hlsl_target) {
                     g->g_repl[i] = "static";
@@ -1264,7 +1164,7 @@ static void global_edits(Gen * g) {
                     g->g_skip[i] = 1;
                 }
             } else if (is(i - 1, "constexpr")) {
-                g->g_skip[i] = 1; // constexpr already became const
+                g->g_skip[i] = 1;
             } else {
                 g->g_repl[i] = hlsl_target ? "static const" : "const";
             }
@@ -1293,7 +1193,6 @@ static void global_edits(Gen * g) {
             g->g_skip[i + 3] = 1;
         } else if (is(i, "typedef")) {
             if (is(i + 1, "struct") && is_punct(i + 2, "{")) {
-                // typedef struct {...} Name; -> struct Name {...};
                 u32 name = after_match(c, i + 2, "{", "}");
                 u32 s = str_begin(g);
                 buf_cat(&g->arena, "struct ");
@@ -1302,10 +1201,7 @@ static void global_edits(Gen * g) {
                 g->g_skip[i + 1] = 1;
                 g->g_skip[name] = 1;
             } else {
-                /*
-                typedef long s64; in T1's own header: the prelude defines
-                the 32-bit ones, the others aren't in the subset
-                */
+                // T1's header has typedef long s64;: the prelude defines the 32-bit ones
                 u32 j = i;
                 while (j < c->count && !is_punct(j, ";")) {
                     g->g_skip[j++] = 1;
@@ -1313,18 +1209,16 @@ static void global_edits(Gen * g) {
                 g->g_skip[j] = 1;
             }
         } else if (is_cast(c, i) && is(i + 1, "void")) {
-            // (void)x; only says x is unused, GLSL and HLSL can't cast to void
+            // GLSL and HLSL can't cast to void
             u32 end = unary_end(c, i + 3);
             for (u32 t = i; t < end; t++) { g->g_skip[t] = 1; }
         } else if (is_cast(c, i) && !hlsl_target) {
-            // (type)x -> type(x)
             g->g_skip[i] = 1;
             g->g_repl[i + 2] = "(";
             add_text(g, &g->g_post[unary_end(c, i + 3) - 1], ")");
         }
     }
 
-    // helpers lose their buffer and texture parameters, calls their args
     for (u32 f = 0; f < c->funcs_size; f++) {
         const Func * fn = &c->funcs[f];
         if (fn->is_entry) { continue; }
@@ -1394,12 +1288,11 @@ static const StructDef * find_struct(const Check * c, const u32 name_i) {
 typedef struct {
     u32 type_i;
     u32 name_i;
-    u32 attr_i; // UINT32_MAX if none
+    u32 attr_i;
 } Member;
 
 #define MEMBERS_CAP 32
 
-// A stage struct's members: Type name [[attr]];
 static u32 struct_members(
     Gen * g,
     const StructDef * d,
@@ -1442,7 +1335,6 @@ static b8 is_name_char(const c8 ch) {
         (ch >= '0' && ch <= '9') || ch == '_';
 }
 
-// as a whole word
 static b8 attr_has(const u32 attr_i, const c8 * name) {
     if (attr_i == UINT32_MAX) { return 0; }
     const c8 * t = T1_token_value(tz, attr_i);
@@ -1459,7 +1351,6 @@ static b8 attr_has(const u32 attr_i, const c8 * name) {
     return 0;
 }
 
-// What's between the parentheses after name in an attribute: color(1)
 static void cat_attr_arg(Buf * b, const u32 attr_i, const c8 * name) {
     const c8 * t = T1_token_value(tz, attr_i);
     u32 n = (u32)T1_std_strlen(name);
@@ -1468,7 +1359,6 @@ static void cat_attr_arg(Buf * b, const u32 attr_i, const c8 * name) {
             T1_std_are_equal_strings_of_length(t + j, name, n) &&
             t[j + n] == '(')
         {
-            // to its ')': buffer((16 + 1)) once macros are expanded
             u32 k = j + n + 1;
             u32 start = k;
             u32 depth = 0;
@@ -1498,7 +1388,6 @@ static u32 locations_of(const u32 type_i) {
     return 1;
 }
 
-// layout(location = n) [flat] in/out Type t1_v_name; for a stage struct
 static void cat_varyings(
     Gen * g,
     Buf * b,
@@ -1532,7 +1421,6 @@ static void cat_varyings(
     }
 }
 
-// The tokens from..to (exclusive) as GLSL, separated by spaces
 static void cat_tokens(Buf * b, const u32 from, const u32 to) {
     for (u32 t = from; t < to; t++) {
         if (kind(t) == SK_ATTR) { continue; }
@@ -1541,9 +1429,8 @@ static void cat_tokens(Buf * b, const u32 from, const u32 to) {
     }
 }
 
-// The source with the global and the unit's edits, after what's in g->out
 static void write_unit(Gen * g) {
-    u32 prev_end = 0; // offset in the source after the previous token
+    u32 prev_end = 0;
     for (u32 i = 0; i < g->c->count; i++) {
         const c8 * t = T1_token_text(tz, i);
         u32 size = T1_token_size(tz, i);
@@ -1558,7 +1445,6 @@ static void write_unit(Gen * g) {
                 } else if (g->g_repl[i]) {
                     buf_cat(g->out, g->g_repl[i]);
                 } else if (kind(i) == SK_PREPROC) {
-                    // __METAL_VERSION__ -> T1_GLSL or T1_HLSL
                     const c8 * mv = "__METAL_VERSION__";
                     u32 j = 0;
                     while (j < size) {
@@ -1586,11 +1472,6 @@ static void write_unit(Gen * g) {
     buf_cat(g->out, "\n");
 }
 
-/*
-A unit's start, in both translations: no edits of its own yet, and the
-functions entry_f doesn't reach dropped. Returns where the first function
-it keeps starts
-*/
 static u32 unit_begin(Gen * g, const u32 entry_f) {
     Check * c = g->c;
     u32 count = c->count;
@@ -1605,7 +1486,6 @@ static u32 unit_begin(Gen * g, const u32 entry_f) {
     T1_std_memset(g->reachable, 0, c->funcs_size);
     mark_reachable(g, entry_f);
 
-    // what's left out
     u32 first_kept_func = UINT32_MAX;
     for (u32 f = 0; f < c->funcs_size; f++) {
         const Func * fn = &c->funcs[f];
@@ -1622,10 +1502,6 @@ static u32 unit_begin(Gen * g, const u32 entry_f) {
 
 static void cat_u32(Buf * b, const u32 v);
 
-/*
-A kernel's group, by the type of its position in the grid (or in its group):
-uint: 256 x 1 x 1, uint2: 16 x 16 x 1, uint3: 8 x 8 x 4
-*/
 static void kernel_group_size(const Func * e, u32 threads[3]) {
     threads[0] = 16; threads[1] = 16; threads[2] = 1;
     for (u32 p = 0; p < e->params_size; p++) {
@@ -1656,13 +1532,7 @@ static b8 kernel_has_barrier(const Func * e) {
     return 0;
 }
 
-/*
-The kernel's threadgroup memory goes out of its body, to program scope as
-the keyword says ("shared " in GLSL, "groupshared " in HLSL), right in front
-of the kernel, after the structs and macros it may use (so after the unit's
-other edits there): every entry point is a unit of its own, so nothing else
-sees it
-*/
+// after the unit's other edits in front of the kernel (its structs, macros)
 static void threadgroup_decls(
     Gen * g,
     const Func * e,
@@ -1683,7 +1553,6 @@ static void threadgroup_decls(
     }
 }
 
-// a writable buffer's atomics (T1_atomic_*() in HLSL's prelude call them)
 static void cat_hlsl_atomics(Buf * b, const u32 name) {
     static const c8 * const ops[][2] = {
         {"add", "Add"}, {"min", "Min"}, {"max", "Max"}, {"and", "And"},
@@ -1723,7 +1592,6 @@ static void make_unit(Gen * g, const u32 entry_f) {
     buf_cat(g->out, "\n");
     buf_cat(g->out, glsl_prelude);
 
-    // the globals, before the first function
     Buf globals_buf;
     globals_buf.cap = 64 * 1024;
     globals_buf.data = T1_mem_malloc_managed(globals_buf.cap);
@@ -1869,7 +1737,6 @@ static void make_unit(Gen * g, const u32 entry_f) {
         }
     }
 
-    // the outputs, returns write them
     u32 ret_type = e->name_i - 1;
     Member outs[MEMBERS_CAP];
     u32 outs_size = 0;
@@ -1974,13 +1841,6 @@ static void make_unit(Gen * g, const u32 entry_f) {
     write_unit(g);
 }
 
-/*
-What both translations start with: the client's shaders checked, T1's
-headers before them, tokenized, collected, and g set up to write into
-recip. 0 if the check failed (its errors are in error_recip): then there's
-nothing to gen_end(). target says which translation runs: 0 GLSL, 1 HLSL,
-2 WGSL (which gets the text preprocessed, see THE PREPROCESSOR)
-*/
 static c8 * pp_run(
     const c8 * text,
     const c8 * const * defines,
@@ -2000,7 +1860,6 @@ static b8 gen_begin(
     T1_assert(recip != NULL && recip_cap > 0);
     recip[0] = '\0';
 
-    // the shaders must be in the subset, T1's own headers aren't checked
     u8 checked = 0;
     check_subset(shader_source, &checked, error_recip, error_recip_cap);
     if (!checked) { return 0; }
@@ -2016,7 +1875,6 @@ static b8 gen_begin(
     T1_std_strcat_cap(full, full_cap, shader_source);
 
     if (target == 2) {
-        // as Metal's compiler sees it, and T1_WGSL for the shaders' own #ifs
         static const c8 * const defines[] = {
             "__METAL_VERSION__ 300", "T1_WGSL 1", NULL,
         };
@@ -2035,7 +1893,7 @@ static b8 gen_begin(
             return 0;
         }
         full = done;
-        headers_size = 0; // (its offsets moved: user_first_token is 0)
+        headers_size = 0;
     }
 
     T1_token_run(tz, full, T1_std_strlen(full));
@@ -2091,7 +1949,6 @@ static b8 gen_begin(
     return 1;
 }
 
-// Frees what gen_begin() made, *good says whether the translation worked
 static void gen_end(Gen * g, u8 * good, const c8 * ran_out) {
     if (g->arena.overflow || g->out->overflow) { fail(g, 0, ran_out); }
     *good = !g->failed;
@@ -2114,39 +1971,25 @@ static void gen_end(Gen * g, u8 * good, const c8 * ran_out) {
     T1_mem_free_managed(g->c);
 }
 
-/*
-VECTOR COMPARISONS IN GLSL
-
-MSL's a > b on vectors compares each component (a bool vector, for any(),
-all() or a boolN), GLSL only compares scalars that way: vectors need
-greaterThan(a, b), and its a == b is a single bool (and !v is not(v)).
-So comparisons whose
-operands are vectors become calls, a scalar beside a vector becomes a
-vector (MSL compares each component with it):
-    pos >= size  ->  greaterThanEqual(pos, size)
-    uv > 0.5f    ->  greaterThan(uv, vec2(0.5f))
-That takes the operands' types, so this infers the types of expressions:
-from declarations (parameters, locals, program scope constants, struct
-members), literals, constructors, casts, swizzles, indexing and calls. An
-expression it can't follow is left as it is.
-*/
+// GLSL compares only scalars per component: vectors need greaterThan(a, b),
+// its a == b is a single bool and !v is not(v)
 
 typedef u8 VBase;
 enum {
-    VB_NONE, // not known
+    VB_NONE,
     VB_FLOAT,
     VB_INT,
     VB_UINT,
     VB_BOOL,
-    VB_MATRIX, // width is the number of columns
+    VB_MATRIX,
     VB_STRUCT,
 };
 
 typedef struct {
     VBase base;
-    u8 width; // 1 for scalars
-    b8 array; // indexing gives the type itself (an array or a buffer)
-    u32 type_i; // a token naming the struct, for VB_STRUCT
+    u8 width;
+    b8 array;
+    u32 type_i;
 } VType;
 
 static VType vtype_none(void) {
@@ -2215,10 +2058,6 @@ static VType vtype_of_name(const Check * c, const u32 i) {
     return vtype_none();
 }
 
-/*
-Whether the name at j is declared there: Type name, or Type * name (a
-buffer), followed by what can follow a declared name
-*/
 static b8 declares(const Check * c, const u32 j) {
     if (kind(j) != SK_IDENT || j < 2) { return 0; }
     const b8 typed =
@@ -2238,8 +2077,6 @@ static VType vtype_declared_at(const Check * c, const u32 j) {
     return t;
 }
 
-// The type of the variable named at i: the latest declaration before it in
-// its function, else one at program scope
 static VType vtype_of_variable(const Check * c, const u32 i) {
     const Func * f = func_at(c, i);
     if (f != NULL) {
@@ -2272,7 +2109,6 @@ static VType vtype_of_member(
     return vtype_none();
 }
 
-// A swizzle's length, 0 if member_i isn't one
 static u8 swizzle_size(const u32 member_i) {
     const c8 * t = T1_token_text(tz, member_i);
     const u32 n = T1_token_size(tz, member_i);
@@ -2302,7 +2138,6 @@ static VType vtype_of_number(const u32 i) {
         t[n - 1] == 'u' || t[n - 1] == 'U' ? VB_UINT : VB_INT, 1);
 }
 
-// The wider of two types (a vector beside a scalar)
 static VType vtype_wider(const VType a, const VType b) {
     if (a.base == VB_NONE) { return b; }
     if (b.base == VB_NONE) { return a; }
@@ -2345,26 +2180,21 @@ static VType vtype_of_call(
         in_list(name_i, builtin_functions,
             sizeof(builtin_functions) / sizeof(builtin_functions[0])))
     {
-        return widest; // abs(), clamp(), mix(), step(), ...: per component
+        return widest;
     }
-    return vtype_none(); // a macro
+    return vtype_none();
 }
 
 #define VEDITS_CAP 64
 
 typedef struct {
-    u32 left_first; // the operand's first token for a !
+    u32 left_first;
     u32 op;
     u32 right_last;
     VType left;
     VType right;
 } VEdit;
 
-/*
-A small parser of expressions: types and the comparisons to rewrite. end
-is exclusive, bad set means it found something it doesn't follow (its
-edits are then dropped)
-*/
 typedef struct {
     const Check * c;
     u32 i;
@@ -2372,14 +2202,12 @@ typedef struct {
     b8 bad;
     VEdit edits[VEDITS_CAP];
     u32 edits_size;
-    u32 compared[VEDITS_CAP]; // every comparison operator and ! parsed
+    u32 compared[VEDITS_CAP];
     u32 compared_size;
-    u32 float_mod; // a % on floats
-    u32 scalar_swizzle; // a swizzle on one number
-    u32 not_number; // a ! on a number
-    u32 bool_math; // + - * / on a bool
-    // arithmetic and comparisons between floats and integers (WGSL needs
-    // the integers converted), and every binary operator parsed
+    u32 float_mod;
+    u32 scalar_swizzle;
+    u32 not_number;
+    u32 bool_math;
     VEdit mixes[VEDITS_CAP];
     u32 mixes_size;
     u32 binops[VEDITS_CAP];
@@ -2392,7 +2220,6 @@ static b8 vparse_at(const VParse * p, const c8 * punct) {
     return p->i < p->end && is_punct(p->i, punct);
 }
 
-// C's precedences, 0 for anything that isn't a binary operator
 static u32 binary_prec(const u32 i) {
     if (kind(i) != SK_PUNCT) { return 0; }
     static const c8 * const assign[] = {
@@ -2414,7 +2241,6 @@ static u32 binary_prec(const u32 i) {
     return 0;
 }
 
-// ( ... ) at p->i: the expression inside, p->i after the ')'
 static VType vparse_parens(VParse * p) {
     const u32 close = after_match(p->c, p->i, "(", ")") - 1;
     if (close >= p->end) { p->bad = 1; return vtype_none(); }
@@ -2428,7 +2254,6 @@ static VType vparse_parens(VParse * p) {
     return t;
 }
 
-// a call's arguments at p->i (its '('), p->i after the ')'
 static u32 vparse_args(VParse * p, VType * args) {
     const u32 close = after_match(p->c, p->i, "(", ")") - 1;
     if (close >= p->end) { p->bad = 1; return 0; }
@@ -2437,7 +2262,7 @@ static u32 vparse_args(VParse * p, VType * args) {
     p->i++;
     u32 size = 0;
     while (p->i < close && !p->bad) {
-        VType a = vparse_expr(p, 2); // above the comma
+        VType a = vparse_expr(p, 2);
         if (size < VARGS_CAP) { args[size++] = a; }
         if (p->i == close) { break; }
         if (!vparse_at(p, ",")) { p->bad = 1; break; }
@@ -2540,7 +2365,6 @@ static VType vparse_unary(VParse * p) {
         {
             p->not_number = t;
         }
-        // !v on a bool vector: GLSL's not(v)
         if (!p->bad && is_vector(v) && p->edits_size < VEDITS_CAP) {
             VEdit * e = &p->edits[p->edits_size++];
             e->left_first = operand;
@@ -2637,7 +2461,6 @@ static VType vparse_expr(VParse * p, const u32 min_prec) {
     return left;
 }
 
-// Ends an expression a comparison is in: lower precedence or a bracket
 static b8 vparse_boundary(const u32 i) {
     if (kind(i) == SK_PREPROC || kind(i) == SK_ATTR) { return 1; }
     if (kind(i) == SK_IDENT) {
@@ -2645,13 +2468,12 @@ static b8 vparse_boundary(const u32 i) {
     }
     if (kind(i) != SK_PUNCT) { return 0; }
     const u32 prec = binary_prec(i);
-    if (prec != 0 && prec <= 8) { return 1; } // & ^ | && || =
+    if (prec != 0 && prec <= 8) { return 1; }
     return
         is(i, ";") || is(i, ",") || is(i, "?") || is(i, ":") ||
         is(i, "{") || is(i, "}");
 }
 
-// The '(' or '[' matching the close at i, going back
 static u32 before_match(const Check * c, const u32 close) {
     const c8 * open_s = is_punct(close, ")") ? "(" : "[";
     const c8 * close_s = is_punct(close, ")") ? ")" : "]";
@@ -2676,7 +2498,6 @@ static const c8 * glsl_compare_fn(const u32 op) {
     return "notEqual(";
 }
 
-// "vec3(" for a float3 etc.: a scalar as wide as v
 static void cat_glsl_vector_open(Buf * b, const VType v) {
     if (v.base == VB_INT) { buf_cat(b, "i"); }
     if (v.base == VB_UINT) { buf_cat(b, "u"); }
@@ -2696,8 +2517,7 @@ static void vedit_apply(Gen * g, const VEdit * e) {
     const b8 widen_left = is_scalar(e->left) && is_vector(e->right);
     const b8 widen_right = is_scalar(e->right) && is_vector(e->left);
 
-    // before the left operand: the call, and the left's widening, in front
-    // of an inner comparison's that starts there too
+    // the call goes in front of an inner comparison's that starts there too
     u32 s = str_begin(g);
     buf_cat(&g->arena, glsl_compare_fn(e->op));
     if (widen_left) { cat_glsl_vector_open(&g->arena, e->right); }
@@ -2721,18 +2541,15 @@ static void glsl_vector_comparisons(Gen * g) {
     T1_std_memset(seen, 0, c->count + 1);
     VParse * p = T1_mem_malloc_managed(sizeof(VParse));
     for (u32 i = g->user_first_token; i < c->count; i++) {
-        // comparisons and !, the operators whose vector forms differ
         const u32 prec = binary_prec(i);
         const b8 compares = prec == 9 || prec == 10 || is_punct(i, "!");
         if (!compares || seen[i] || c->secondary[i]) { continue; }
         const Func * f = func_at(c, i);
         if (f == NULL || i <= f->body_open) { continue; }
-        // as_type<T>: not a comparison
         if (is(i - 1, "as_type") || (i >= 3 && is(i - 3, "as_type"))) {
             continue;
         }
 
-        // the expression around it, up to lower precedence or a bracket
         u32 first = i;
         while (first > f->body_open + 1) {
             const u32 b = first - 1;
@@ -2770,7 +2587,6 @@ static void glsl_vector_comparisons(Gen * g) {
         p->end = end;
         vparse_expr(p, 1);
         if (p->bad || p->i != end) { continue; }
-        // an inner one may be done already, parsed alone (inside brackets)
         for (u32 e = 0; e < p->edits_size; e++) {
             if (!seen[p->edits[e].op]) { vedit_apply(g, &p->edits[e]); }
         }
@@ -2810,35 +2626,20 @@ void T1_shader_to_glsl(
     gen_end(&g, good, "T1_shader_to_glsl() ran out of room");
 }
 
-/*
-TRANSLATION TO HLSL (SHADER MODEL 5.0) FOR DIRECT3D 11
+// The layout a Direct3D 11 backend must match:
+// - buffer(n): register t(T1_HLSL_BUFS_T + n), a ByteAddressBuffer, except a
+//   kernel's writable buffers: RWByteAddressBuffers from u1 on, a line
+//   "//T1_UAV slot n" each
+// - T1Textures: t0 to t(T1_TEXARRAYS_CAP - 1), a Texture2DArray each
+// - samplers s0 to s2: T1_nearest, T1_linear and T1_linear_repeat
+// - a compute pass's write_tex: u0, an R32_UINT view of its slice, each uint
+//   an rgba8 pixel
+// - kernels: a line "//T1_THREADS x y z" has their group's size, b0 is a
+//   constant buffer with the grid's size (a uint3) and, 16 bytes in, the
+//   first thread of this Dispatch() (a uint3)
+// - an HLSL matrix holds the MSL one's columns as its rows
+//   (#pragma pack_matrix(row_major)), mul() swaps its arguments
 
-Like the GLSL translation, every entry point becomes a unit of its own that
-starts with a line "//T1_UNIT vert|frag|comp name". Entry points keep their
-names, so a unit is compiled with its entry point's name.
-
-The layout a Direct3D 11 backend must match:
-- buffer(n): register t(T1_HLSL_BUFS_T + n), a ByteAddressBuffer (raw
-  bytes, like a Metal buffer), except a kernel's writable buffers:
-  RWByteAddressBuffers from u1 on, a line "//T1_UAV slot n" each
-- T1Textures: t0 to t(T1_TEXARRAYS_CAP - 1), a Texture2DArray each
-- samplers s0 to s2: T1_nearest, T1_linear and T1_linear_repeat
-- a compute pass's write_tex: u0, an R32_UINT view of its slice, each uint
-  an rgba8 pixel that T1's helpers pack and unpack
-- kernels: a line "//T1_THREADS x y z" has their group's size, b0 is a
-  constant buffer with the grid's size (a uint3, threads past it return
-  right away) and, 16 bytes in, the first thread of this Dispatch() (a
-  uint3: a grid of more than 65535 groups a dimension takes several)
-- an HLSL matrix holds the columns of the MSL one as its rows: in memory
-  they're the same (#pragma pack_matrix(row_major)), constructors and m[i]
-  stay as they are, and mul() swaps its arguments
-- buffers are read byte by byte with MSL's layout (a float3 takes 16 bytes
-  and starts at a multiple of 16), through t1_load_ and t1_store_ functions
-- clip space, texture coordinates and the winding of front faces are
-  Metal's already
-*/
-
-// HLSL words and intrinsics that can't be names, they get a '_'
 static const c8 * const hlsl_reserved[] = {
     "in", "out", "inout", "uniform", "register", "packoffset", "sampler",
     "sampler1D", "sampler2D", "sampler3D", "samplerCUBE", "SamplerState",
@@ -2863,7 +2664,6 @@ static b8 is_hlsl_reserved(const u32 i) {
         i, hlsl_reserved, sizeof(hlsl_reserved) / sizeof(hlsl_reserved[0]));
 }
 
-// the as*() of an as_type<> target: asuint(), asint() or asfloat()
 static const c8 * hlsl_as_type_name(const u32 i) {
     static const c8 * const map[][2] = {
         {"u32", "uint"}, {"uint", "uint"}, {"uint32_t", "uint"},
@@ -2877,10 +2677,6 @@ static const c8 * hlsl_as_type_name(const u32 i) {
     return NULL;
 }
 
-/*
-The types buffers can hold besides structs, with MSL's sizes and alignments
-and how to load and store them at the byte a of the raw buffer b
-*/
 typedef struct {
     const c8 * type;
     const c8 * size;
@@ -2918,7 +2714,6 @@ static const HlslPrim hlsl_prims[] = {
             "b.Store4(a + 32, asuint(v[2])); b.Store4(a + 48, asuint(v[3]))"},
 };
 
-// The prim's name in HLSL (u32 is uint), NULL if it's not a prim
 static const c8 * hlsl_prim(const u32 i) {
     static const c8 * const aliases[][2] = {
         {"f32", "float"}, {"u32", "uint"}, {"uint32_t", "uint"},
@@ -2950,7 +2745,6 @@ static void cat_u32(Buf * b, const u32 value) {
 }
 
 static const c8 * const hlsl_prelude =
-    // (see cat_hlsl_atomics(): each writable buffer of uints has its own)
     "#define T1_atomic_load(b, i) t1_atomic_add_##b((i), 0u)\n"
     "#define T1_atomic_store(b, i, v) t1_atomic_exchange_##b((i), (v))\n"
     "#define T1_atomic_add(b, i, v) t1_atomic_add_##b((i), (v))\n"
@@ -2962,9 +2756,8 @@ static const c8 * const hlsl_prelude =
     "#define T1_atomic_exchange(b, i, v) t1_atomic_exchange_##b((i), (v))\n"
     "#define T1_atomic_compare_exchange(b, i, e, v) "
         "t1_atomic_compare_exchange_##b((i), (e), (v))\n"
-    // (FXC's preprocessor refuses "name()": no parameters, no parentheses)
+    // FXC's preprocessor refuses "name()"
     "#define T1_threadgroup_barrier GroupMemoryBarrierWithGroupSync\n"
-    // (see hlsl_vector_writes())
     "#define T1_VEC_SET_2(T) T##2 t1_vec_set_##T##2(T##2 v, uint i, T e) { "
         "v.x = i == 0u ? e : v.x; v.y = i == 1u ? e : v.y; return v; }\n"
     "#define T1_VEC_SET_3(T) T##3 t1_vec_set_##T##3(T##3 v, uint i, T e) { "
@@ -2983,7 +2776,6 @@ static const c8 * const hlsl_prelude =
     "float4x4 t1_mat_set_float4x4(float4x4 m, uint i, float4 e) { "
         "m[0] = i == 0u ? e : m[0]; m[1] = i == 1u ? e : m[1]; "
         "m[2] = i == 2u ? e : m[2]; m[3] = i == 3u ? e : m[3]; return m; }\n"
-    // (see hlsl_constructor_edits())
     "float2x2 t1_mat_fill_float2x2(float x) { "
         "return float2x2(x, 0.0f, 0.0f, x); }\n"
     "float2x2 t1_mat_fill_float2x2(float2x2 m) { return m; }\n"
@@ -3005,11 +2797,7 @@ static const c8 * const hlsl_prelude =
     "#define fmin min\n"
     "#define fract frac\n"
     "#define mix lerp\n"
-    /*
-    See the matrices above: mul() swaps its arguments. Through functions
-    defined before the macro: FXC's preprocessor doesn't swap them with
-    #define mul(a, b) mul(b, a) (every projection came out transposed)
-    */
+    // FXC's preprocessor doesn't swap them with #define mul(a, b) mul(b, a)
     "float4 t1_mul(float4 a, float4x4 b) { return mul(b, a); }\n"
     "float3 t1_mul(float3 a, float3x3 b) { return mul(b, a); }\n"
     "float2 t1_mul(float2 a, float2x2 b) { return mul(b, a); }\n"
@@ -3017,11 +2805,7 @@ static const c8 * const hlsl_prelude =
     "float3x3 t1_mul(float3x3 a, float3x3 b) { return mul(b, a); }\n"
     "float2x2 t1_mul(float2x2 a, float2x2 b) { return mul(b, a); }\n"
     "#define mul(a, b) t1_mul(a, b)\n"
-    /*
-    HLSL's fmod goes through a reciprocal, fmod(7, -3.5) came out 3.5. MSL's
-    truncates: a - b * trunc(a / b), and a / b just off a whole number
-    (rounding) is put right, so the result is below |b|, with a's sign
-    */
+    // HLSL's fmod goes through a reciprocal: fmod(7, -3.5) came out 3.5
 #define T1_HLSL_FMOD(A, B) \
     A " t1_fmod(" A " a, " B " b) {\n" \
     "    " A " r = a - b * trunc(a / b);\n" \
@@ -3045,15 +2829,11 @@ static const c8 * const hlsl_prelude =
     "#define T1_MIN(a, b) ((a) < (b) ? (a) : (b))\n"
     "#define T1_ROUND_UP(x, a) (((x) + (a) - 1) / (a) * (a))\n";
 
-/*
-An integer constant expression of numbers, macros, + - * / % and
-parentheses, e.g. the n of buffer(T1_BUFS_I + 1): HLSL needs it as a plain
-number in register()
-*/
+// HLSL needs a plain number in register()
 typedef struct {
     const Check * c;
     const c8 * s;
-    u32 depth; // of macros
+    u32 depth;
     b8 bad;
 } Eval;
 
@@ -3063,7 +2843,6 @@ static void eval_space(Eval * e) {
     while (*e->s == ' ' || *e->s == '\t') { e->s++; }
 }
 
-// what a #define gives name, NULL if it's not one
 static const c8 * macro_value(const Check * c, const c8 * name, const u32 n) {
     for (u32 i = 0; i < c->count; i++) {
         if (!preproc_is(i, "define")) { continue; }
@@ -3168,7 +2947,6 @@ static s64 eval_sum(Eval * e) {
     return value;
 }
 
-// buffer(n) in an attribute as a number, -1 if it's not a constant
 static s64 eval_attr_arg(const Check * c, const u32 attr_i, const c8 * name) {
     c8 arg[256];
     Buf b = {arg, 0, 256, 0};
@@ -3181,10 +2959,6 @@ static s64 eval_attr_arg(const Check * c, const u32 attr_i, const c8 * name) {
     return e.bad || *e.s != '\0' ? -1 : value;
 }
 
-/*
-The #pragma pack(n) in effect at token i, 0 for none: it caps the alignment
-of struct members
-*/
 static u32 pack_at(const Check * c, const u32 at) {
     u32 stack[16];
     u32 size = 0;
@@ -3222,28 +2996,23 @@ static u32 pack_at(const Check * c, const u32 at) {
 typedef struct {
     u32 type_i;
     u32 name_i;
-    u32 count_open; // '[' of an array, UINT32_MAX if it's not one
+    u32 count_open;
     u32 count_close;
 } DataMember;
 
 #define DATA_MEMBERS_CAP 64
 
-// whether an #if's line from text on ends here
 static b8 eval_line_end(const c8 * s) {
     return
         *s == '\0' || *s == '\r' || *s == '\n' ||
         (s[0] == '/' && (s[1] == '/' || s[1] == '*'));
 }
 
-/*
-An #if's condition: sums compared with == != < > <= >=, joined by && and
-||, and defined(NAME). -1 if it has anything else
-*/
 static s64 eval_condition(Eval * e) {
     s64 result = 0;
     b8 in_or = 0;
     while (!e->bad) {
-        s64 all = 1; // of the && chain
+        s64 all = 1;
         while (!e->bad) {
             eval_space(e);
             s64 value;
@@ -3296,18 +3065,11 @@ static s64 eval_condition(Eval * e) {
     return e->bad || !eval_line_end(e->s) ? -1 : result;
 }
 
-/*
-A struct's members for its load and store functions: [const] Type name;
-also "Type a, b[N];", and the members of the #if branches its macros take
-(so the layout is the one the client's headers compile to). 0 if it has
-something else (attributes, conditions it can't evaluate)
-*/
 static u32 data_members(
     const Check * c,
     const StructDef * d,
     DataMember * recip)
 {
-    // per #if level: whether it's taken, whether a branch of it was
     b8 taken[16];
     b8 any_taken[16];
     u32 depth = 0;
@@ -3359,7 +3121,6 @@ static u32 data_members(
                 if (depth == 0) { return 0; }
                 depth--;
             } else if (active) {
-                // an #error the macros reach, or a #define of its own
                 return 0;
             }
             active = depth == 0 || taken[depth - 1];
@@ -3395,7 +3156,6 @@ static u32 data_members(
     return depth == 0 ? size : 0;
 }
 
-// "(N)" of an array member, "1" if it's not one
 static void cat_count(Buf * b, const DataMember * m) {
     if (m->count_open == UINT32_MAX) { buf_cat(b, "1"); return; }
     buf_cat(b, "(");
@@ -3403,7 +3163,6 @@ static void cat_count(Buf * b, const DataMember * m) {
     buf_cat(b, ")");
 }
 
-// "t1_size_" or "t1_align_" etc. and the type
 static void cat_layout_name(Buf * b, const c8 * what, const u32 type_i) {
     buf_cat(b, what);
     cat_hlsl_type(b, type_i);
@@ -3422,11 +3181,6 @@ static void cat_member_access(
     }
 }
 
-/*
-The layout (MSL's) of a struct and its load and store functions, after its
-definition. Structs with something they can't load (bool, attributes) get
-none, using them in a buffer is then an error of HLSL's
-*/
 static void hlsl_struct_functions(Gen * g, b8 * loadable) {
     Check * c = g->c;
 
@@ -3438,7 +3192,6 @@ static void hlsl_struct_functions(Gen * g, b8 * loadable) {
         u32 size = data_members(c, d, members);
         if (size == 0) { continue; }
 
-        // every member's type must be loadable and defined before
         b8 ok = 1;
         for (u32 m = 0; m < size && ok; m++) {
             if (hlsl_prim(members[m].type_i) != NULL) { continue; }
@@ -3456,7 +3209,6 @@ static void hlsl_struct_functions(Gen * g, b8 * loadable) {
         }
         if (!ok) { continue; }
 
-        // where its definition ends
         u32 semi = d->name_i > d->body_close ? d->name_i + 1 : d->body_close + 1;
         if (!is_punct(semi, ";")) { continue; }
         loadable[s] = 1;
@@ -3465,7 +3217,6 @@ static void hlsl_struct_functions(Gen * g, b8 * loadable) {
         u32 start = str_begin(g);
         Buf * a = &g->arena;
 
-        // static const uint t1_align_T_0 = T1_MAX(4u, t1_align_U0); ...
         buf_cat(a, "\n");
         for (u32 m = 0; m < size; m++) {
             buf_cat(a, "static const uint t1_align_");
@@ -3491,7 +3242,6 @@ static void hlsl_struct_functions(Gen * g, b8 * loadable) {
             }
             buf_cat(a, ");\n");
 
-            // the member starts at the first multiple of its alignment
             buf_cat(a, "static const uint t1_off_");
             cat_name(a, d->name_i);
             buf_cat(a, "_");
@@ -3526,7 +3276,6 @@ static void hlsl_struct_functions(Gen * g, b8 * loadable) {
         buf_cat(a, "_");
         cat_u32(a, size - 1);
         buf_cat(a, ";\n");
-        // its size is a multiple of its alignment, like in an array
         buf_cat(a, "static const uint t1_size_");
         cat_name(a, d->name_i);
         buf_cat(a, " = T1_ROUND_UP(t1_off_");
@@ -3541,7 +3290,6 @@ static void hlsl_struct_functions(Gen * g, b8 * loadable) {
         cat_name(a, d->name_i);
         buf_cat(a, ");\n");
 
-        // a load function for read-only and writable buffers, a store one
         static const c8 * const buffer_types[] = {
             "ByteAddressBuffer", "RWByteAddressBuffer",
         };
@@ -3567,11 +3315,7 @@ static void hlsl_struct_functions(Gen * g, b8 * loadable) {
                 b8 array = members[m].count_open != UINT32_MAX;
                 const c8 * index = array ? "t1_i" : "";
                 buf_cat(a, "    ");
-                /*
-                In braces: a for's variable lives on after the loop in
-                HLSL. Unrolled: the arrays are short, and it spares the
-                compiler a local array indexed with a variable
-                */
+                // in braces: a for's variable lives on after the loop in HLSL
                 if (array) {
                     buf_cat(a, "{ [unroll] for (uint t1_i = 0; t1_i < ");
                     cat_count(a, &members[m]);
@@ -3619,21 +3363,9 @@ static b8 is_assign_op(const u32 i) {
         in_list(i, ops, sizeof(ops) / sizeof(ops[0]));
 }
 
-/*
-FXC can't write a vector's component or a matrix's column through an index it
-doesn't know, MSL and GLSL can (X3500, or "forced to unroll loop, but
-unrolling failed" around it). So a statement that does, on a variable or its
-members, sets the whole vector or matrix instead (a buffer's element needs
-none of this, its address goes down to what's written, hlsl_member_offsets()):
-    v[i] += e;  ->  { uint t1_c = (i); v = t1_vec_set_float3(v, t1_c,
-                      v[t1_c] + (e)); }
-    m[i].x = e; ->  { uint t1_c = (i); float3 t1_v = m[t1_c]; t1_v.x = e;
-                      m = t1_mat_set_float3x3(m, t1_c, t1_v); }
-    m[i][j] = e; does both. Reading through an index is fine, and so are
-literal indices, which stay as they are.
-*/
+// FXC can't write a vector's component or a matrix's column through an
+// unknown index (X3500, or "forced to unroll loop, but unrolling failed")
 
-// The first index in the chain (up to op) FXC can't write through, or op
 static u32 chain_first_runtime_index(
     const Check * c,
     VType * t,
@@ -3643,7 +3375,7 @@ static u32 chain_first_runtime_index(
     u32 at = chain;
     while (at < op) {
         if (is_punct(at, ".")) {
-            if (t->base != VB_STRUCT || t->array) { return op; } // a swizzle
+            if (t->base != VB_STRUCT || t->array) { return op; }
             *t = vtype_of_member(c, *t, at + 1);
             at += 2;
         } else if (is_punct(at, "[")) {
@@ -3667,10 +3399,8 @@ static u32 chain_first_runtime_index(
     return op;
 }
 
-/*
-first..open is written out again (and again) for the rewrite, so it can't
-hold what must happen once, or what has edits of its own: buffers' reads
-*/
+// first..open is written out again for the rewrite: nothing in it may
+// happen once or have edits of its own
 static b8 chain_is_plain(const Func * fn, const u32 first, const u32 open) {
     for (u32 t = first; t < open; t++) {
         if (is_assign_op(t) || (is_punct(t, "(") && kind(t - 1) == SK_IDENT)) {
@@ -3692,7 +3422,6 @@ static void cat_vec_set_name(Buf * a, const VType t) {
     cat_u32(a, t.width);
 }
 
-// What op says on top of the value set: "v[t1_c] + (", or just "("
 static void cat_set_value_open(
     Buf * a,
     const c8 * vec,
@@ -3705,7 +3434,6 @@ static void cat_set_value_open(
         buf_cat(a, "[");
         buf_cat(a, index);
         buf_cat(a, "] ");
-        // the operator without its '=' (++ and -- add or take 1)
         buf_cat_n(a,
             T1_token_text(tz, op),
             step ? 1 : T1_token_size(tz, op) - 1);
@@ -3714,10 +3442,6 @@ static void cat_set_value_open(
     buf_cat(a, step ? "(1" : "(");
 }
 
-/*
-The statement from first to semi writes through the index at open, of a
-vector or matrix of type t that first..open names.
-*/
 static void hlsl_chain_write(
     Gen * g,
     const VType t,
@@ -3794,7 +3518,6 @@ static void hlsl_chain_write(
     g->g_repl[semi] = str_end(g, store);
 }
 
-// Goes past the .member and [index] parts of a chain, from t
 static u32 chain_after(const Check * c, const Func * fn, u32 t) {
     while (t < fn->body_close) {
         if (is_punct(t, ".") && kind(t + 1) == SK_IDENT) {
@@ -3808,7 +3531,6 @@ static u32 chain_after(const Check * c, const Func * fn, u32 t) {
     return t;
 }
 
-// The statement that op starts ends at the ';' this returns, or fails
 static u32 assign_statement_end(const Func * fn, const u32 op) {
     u32 semi = op;
     u32 nesting = 0;
@@ -3840,14 +3562,12 @@ static void hlsl_vector_writes(Gen * g) {
             if (kind(i) != SK_IDENT || is_punct(i - 1, ".")) { continue; }
             if (!is_punct(i + 1, "[") && !is_punct(i + 1, ".")) { continue; }
 
-            // (a buffer's element: hlsl_buffer_edits())
             b8 buffer = 0;
             for (u32 p = 0; p < fn->ptrs_size; p++) {
                 if (same_text(fn->ptrs[p].name_i, i)) { buffer = 1; }
             }
             if (buffer) { continue; }
 
-            // the chain up to what comes after it
             const u32 op = chain_after(c, fn, i + 1);
             VType t = vtype_of_variable(c, i);
             const u32 open = chain_first_runtime_index(c, &t, i + 1, op);
@@ -3870,8 +3590,7 @@ static void hlsl_vector_writes(Gen * g) {
                     "keep the indices before it plain (no calls or buffers)");
                 continue;
             }
-            // (setting the whole vector would undo what other threads wrote
-            // to its other components)
+            // a whole-vector set would undo other threads' writes to its components
             for (u32 j = i; j > fn->params_open; j--) {
                 if (same_text(j - 1, i) && declares(c, j - 1)) {
                     if (is(j - 3, "threadgroup")) {
@@ -3887,10 +3606,6 @@ static void hlsl_vector_writes(Gen * g) {
     }
 }
 
-/*
-The type's token of the declaration that j names: float a = 1.0f, b; gives
-float for a and b. UINT32_MAX if j isn't one
-*/
 static u32 local_declaration_type(
     const Check * c,
     const Func * fn,
@@ -3922,12 +3637,8 @@ static u32 local_declaration_type(
     return UINT32_MAX;
 }
 
-/*
-Whether FXC would refuse this array's reads unless it starts with values: its
-first use isn't a write, or it's read at a literal index (FXC follows those).
-Otherwise it stays as it is: zeros are work for every thread, which a stack
-or a table filled before it's read shouldn't pay for
-*/
+// FXC refuses reads of an array that doesn't start with values when its
+// first use isn't a write or it's read at a literal index
 static b8 local_array_needs_zeros(
     const Check * c,
     const Func * fn,
@@ -3952,13 +3663,8 @@ static b8 local_array_needs_zeros(
     return 0;
 }
 
-/*
-A local array of constants (const float t[4] = { 0.1f, ... };) would be
-filled again by every thread that runs it, in memory of its own: on a GPU
-that means memory, per thread. FXC keeps a static one in a table the GPU
-only reads. It makes no difference to what the shader does: nothing can
-write to it, and only numbers, constructors and macros are in it.
-*/
+// FXC keeps a static const array in a table the GPU only reads, a plain one
+// is filled again by every thread
 static void hlsl_const_tables(Gen * g) {
     Check * c = g->c;
     for (u32 f = 0; f < c->funcs_size; f++) {
@@ -3967,7 +3673,6 @@ static void hlsl_const_tables(Gen * g) {
             if (!is(i, "const") || c->secondary[i]) {
                 continue;
             }
-            // (constexpr is static already, see global_edits())
             if (is(i - 1, "constexpr")) { continue; }
             const u32 type = i + 1;
             if (
@@ -3992,10 +3697,8 @@ static void hlsl_const_tables(Gen * g) {
     }
 }
 
-/*
-A local with nothing in it is undefined in MSL, and a read of it an error in
-FXC (X4000, X4575) where it can tell: they start at 0, arrays if they must.
-*/
+// a local with nothing in it is undefined in MSL, and a read of it an error
+// in FXC (X4000, X4575)
 static void hlsl_local_zeros(Gen * g) {
     Check * c = g->c;
     Buf * a = &g->arena;
@@ -4021,19 +3724,8 @@ static void hlsl_local_zeros(Gen * g) {
     }
 }
 
-/*
-Turns the members after a buffer element (the chain from t to chain_end,
-like .pos[1]) into offsets added to its address: .pos[1] becomes
-" + t1_off_T_m + (1) * t1_size_float", as far as there are load functions,
-then on into a matrix's column and a vector's component: .m[j].x becomes
-" + t1_off_T_m + (j) * t1_size_float3 + 0u". Only what's used is loaded and
-stored, which spares FXC the rest and leaves the neighbours to other threads
-(and a store of a whole matrix right after loading one, in a thread that has
-just stored it, loses the change on some AMD drivers).
-type_i starts as the element's type, *type_name ends as the type at the
-address, *last is the last token of the address (it starts as the element's
-']')
-*/
+// loading and storing a whole matrix right after a store in the same thread
+// loses the change on some AMD drivers: only what's used is loaded and stored
 static void hlsl_member_offsets(
     Gen * g,
     const b8 * loadable,
@@ -4056,7 +3748,6 @@ static void hlsl_member_offsets(
         }
         if (m == size) { break; }
         b8 array = members[m].count_open != UINT32_MAX;
-        // a whole array member has no load function
         if (array && !is_punct(t + 2, "[")) { break; }
 
         u32 s = str_begin(g);
@@ -4131,16 +3822,7 @@ static void hlsl_member_offsets(
     }
 }
 
-/*
-name[i] of a buffer becomes t1_load_T(name, (i) * t1_size_T), and a
-statement that writes to it, like name[i].pos += v;, becomes
-{ uint t1_a = (i) * t1_size_T; T t1_e = t1_load_T(name, t1_a);
-t1_e.pos += v; t1_store_T(name, t1_a, t1_e); }
-Only the member read or written is loaded (and stored): name[i].pos[1]
-reads t1_load_float(name, (i) * t1_size_T + t1_off_T_m + (1) * ...).
-Loading whole elements to use one member made FXC take a minute per
-shader, throwing the rest away
-*/
+// loading whole elements to use one member made FXC take a minute per shader
 static void hlsl_buffer_edits(Gen * g, const b8 * loadable) {
     Check * c = g->c;
 
@@ -4196,7 +3878,6 @@ static void hlsl_buffer_edits(Gen * g, const b8 * loadable) {
                 continue;
             }
 
-            // a write: the statement must start here and end with a ';'
             const u32 semi = assign_statement_end(fn, chain_end);
             if (!is_punct(semi, ";") || !starts_statement(i)) {
                 fail(g, i, "write buffer elements as name[i] op= value;");
@@ -4210,12 +3891,8 @@ static void hlsl_buffer_edits(Gen * g, const b8 * loadable) {
             cat_hlsl_type(a, ptr->type_i);
             g->g_repl[close] = str_end(g, s);
 
-            /*
-            Only the member written to is loaded and stored, then the rest
-            of the chain (e.g. a swizzle) works on the member
-            */
             const c8 * type_name = NULL;
-            u32 last = close; // the last token of the address
+            u32 last = close;
             hlsl_member_offsets(
                 g, loadable, close + 1, chain_end, ptr->type_i,
                 &type_name, &last);
@@ -4224,7 +3901,6 @@ static void hlsl_buffer_edits(Gen * g, const b8 * loadable) {
             buf_cat(a, "; ");
             buf_cat(a, type_name);
             if (last + 1 == chain_end && is_punct(chain_end, "=")) {
-                // (all of it replaced: nothing to load)
                 buf_cat(a, " t1_e");
             } else {
                 buf_cat(a, " t1_e = t1_load_");
@@ -4245,11 +3921,7 @@ static void hlsl_buffer_edits(Gen * g, const b8 * loadable) {
     }
 }
 
-/*
-float4(1.0f) fills every component in MSL, HLSL's constructors need them
-all: ((float4)(1.0f)) does the same
-*/
-// text, then *slot after it (for edits that must come before older ones)
+// float4(1.0f) fills every component in MSL, HLSL's constructors need them all
 static void add_text_before(Gen * g, const c8 ** slot, const c8 * text) {
     if (*slot == NULL) { *slot = text; return; }
     u32 s = str_begin(g);
@@ -4258,30 +3930,17 @@ static void add_text_before(Gen * g, const c8 ** slot, const c8 * text) {
     *slot = str_end(g, s);
 }
 
-/*
-FXC refuses a case that runs on into the next one, MSL allows it. A switch
-with one keeps its selector in a local, and each run of cases that fall
-into each other becomes one case with all their labels, where each part
-but the last runs only if the selector isn't one of the later parts'
-labels (where the old switch would have come in):
-    switch (x) { case 0: a; case 1: b; break; default: c; }
-->  { int t1_swN = (int)(x); switch (t1_swN) {
-        case 0: case 1: if (!(t1_swN == (int)(1))) { a; } b; break;
-        default: c; break; } }
-The last case of every switch gets a break too, FXC wants one there.
-Switches are done innermost first, so their edits nest: a pre is put
-before the ones already there, a post after them.
-*/
+// FXC refuses a case that runs on into the next one, and wants a break in the
+// last case. Switches are done innermost first, so their edits nest
 #define SWITCH_SEGS_CAP 64
 typedef struct {
-    u32 first_label; // 'case' or 'default'
-    u32 body_start;  // after the last label's ':'
-    u32 body_end;    // the next label or the switch's '}'
+    u32 first_label;
+    u32 body_start;
+    u32 body_end;
     b8 has_default;
-    b8 falls;        // into the next one
+    b8 falls;
 } SwitchSeg;
 
-// the body's last statement can't run on (break, return, ...)
 static b8 switch_seg_ends(const Check * c, const SwitchSeg * s) {
     if (s->body_end <= s->body_start) { return 0; }
     if (!is_punct(s->body_end - 1, ";")) { return 0; }
@@ -4312,7 +3971,6 @@ static b8 switch_seg_ends(const Check * c, const SwitchSeg * s) {
         is(last_start, "discard_fragment");
 }
 
-// sel op (int)(v), with join between them, for seg's case labels
 static void cat_switch_labels(
     Buf * b,
     const SwitchSeg * seg,
@@ -4349,7 +4007,7 @@ static void hlsl_switch_edits(Gen * g) {
 
         SwitchSeg segs[SWITCH_SEGS_CAP];
         u32 segs_size = 0;
-        b8 plain = 1; // no #if inside, nothing before the first label
+        b8 plain = 1;
         u32 depth = 0;
         b8 in_labels = 0;
         for (u32 t = open + 1; t < close; t++) {
@@ -4400,7 +4058,6 @@ static void hlsl_switch_edits(Gen * g) {
             if (segs[k].falls) { any_falls = 1; }
         }
 
-        // the last case's break
         const SwitchSeg * last = &segs[segs_size - 1];
         if (last->body_end > last->body_start && !switch_seg_ends(c, last)) {
             add_text(g, &g->g_post[last->body_end - 1], " break;");
@@ -4427,11 +4084,9 @@ static void hlsl_switch_edits(Gen * g) {
 
         for (u32 k = 0; k < segs_size; k++) {
             if (!segs[k].falls) { continue; }
-            // a run of cases: k to end - 1 fall into the next one
             u32 end = k;
             while (segs[end].falls) { end++; }
             for (u32 p = k; p < end; p++) {
-                // part p runs unless the switch came in later
                 s = str_begin(g);
                 buf_cat(&g->arena, "if (!(");
                 b8 first = 1;
@@ -4439,7 +4094,6 @@ static void hlsl_switch_edits(Gen * g) {
                     cat_switch_labels(
                         &g->arena, &segs[q], sel, " == ", " || ", &first);
                     if (!segs[q].has_default) { continue; }
-                    // default: none of the switch's labels
                     if (!first) { buf_cat(&g->arena, " || "); }
                     first = 0;
                     buf_cat(&g->arena, "(");
@@ -4458,7 +4112,6 @@ static void hlsl_switch_edits(Gen * g) {
                     g, &g->g_pre[segs[p].body_start], str_end(g, s));
                 add_text(g, &g->g_post[segs[p].body_end - 1], " }");
             }
-            // the later parts' labels join the first part's
             s = str_begin(g);
             for (u32 q = k + 1; q <= end; q++) {
                 buf_cat(&g->arena, " ");
@@ -4519,12 +4172,6 @@ static void hlsl_constructor_edits(Gen * g) {
     }
 }
 
-/*
-The members of stage structs (what vertex functions return and fragment
-functions get or return) get semantics: [[position]] is SV_Position,
-[[color(n)]] SV_Targetn, the others TEXCOORDn in their order. Flat or
-integer ones aren't interpolated.
-*/
 static void hlsl_stage_edits(Gen * g) {
     Check * c = g->c;
     u8 * done = T1_mem_malloc_managed(c->struct_defs_size + 1);
@@ -4572,7 +4219,6 @@ static void hlsl_stage_edits(Gen * g) {
                 }
                 const c8 * semantic = str_end(g, str);
                 if (members[m].attr_i != UINT32_MAX) {
-                    // global_edits() skipped every attribute
                     g->g_skip[members[m].attr_i] = 0;
                     g->g_repl[members[m].attr_i] = semantic;
                 } else {
@@ -4597,18 +4243,13 @@ static void hlsl_stage_edits(Gen * g) {
     T1_mem_free_managed(done);
 }
 
-/*
-Picking a texture array by a variable: shader model 5.0 can't index an
-array of textures with one, so the array's index goes down a tree of
-branches, half the arrays left at each (log2 of T1_TEXARRAYS_CAP compares
-to any of them). A switch with a case per array did the same, but AMD's
-drivers ran it far slower (a shadow map's pass: 4.5 ms of its 11)
-*/
+// shader model 5.0 can't index an array of textures with a variable. A switch
+// ran far slower on AMD's drivers than this tree (a shadow pass: 4.5 ms of 11)
 static void cat_hlsl_tex_tree(
     Buf * b,
     const u32 lo,
-    const u32 hi, // past the last array
-    const c8 * call, // what follows "r = t1_textures[i"
+    const u32 hi,
+    const c8 * call,
     const u32 depth)
 {
     c8 indent[32];
@@ -4622,7 +4263,6 @@ static void cat_hlsl_tex_tree(
         buf_cat(b, "r = t1_textures[");
         cat_u32(b, lo);
         buf_cat(b, call);
-        // (the A8 array's red, its only channel, as white with that alpha)
         if (lo == T1_A8_TEXARRAY) {
             buf_cat(b, indent);
             buf_cat(b, "r = float4(1.0f, 1.0f, 1.0f, r.r);\n");
@@ -4642,13 +4282,8 @@ static void cat_hlsl_tex_tree(
     buf_cat(b, "}\n");
 }
 
-/*
-What a unit's stage needs before the shaders: sampling any T1Tex (see
-cat_hlsl_tex_tree()), the write_tex helpers and buffers
-*/
 static void cat_hlsl_textures(Buf * b, const Stage stage, const b8 used) {
     if (!used) {
-        // saves compiling the trees below
         buf_cat(b, "Texture2DArray t1_textures[1] : register(t0);\n");
         return;
     }
@@ -4668,13 +4303,8 @@ static void cat_hlsl_textures(Buf * b, const Stage stage, const b8 used) {
     #else
     #error
     #endif
-    /*
-    The uv's derivatives are taken before the branches: tex may differ from
-    pixel to pixel, and inside a branch that does the neighbouring pixels
-    of a quad may not take the same one, so implicit derivatives there
-    (Sample()) would pick wrong mips or make the compiler flatten it. An
-    array past the last one gives 0s
-    */
+    // derivatives before the branches: inside one, a quad's pixels may take
+    // different arrays and Sample() would pick wrong mips
     buf_cat(b,
         "float4 t1_sample(SamplerState smp, uint tex, float2 uv) {\n"
         "    float3 c = float3(uv, (float)T1_TEX_SLICE_I(tex));\n");
@@ -4708,7 +4338,6 @@ static void cat_hlsl_textures(Buf * b, const Stage stage, const b8 used) {
         "    }\n"
         "    return r;\n"
         "}\n"
-        // the T1 helpers, their first argument is the texture parameter
         "#define T1_sample_nearest(t, tex, uv) "
             "t1_sample(t1_nearest_smp, (tex), (uv))\n"
         "#define T1_sample_linear(t, tex, uv) "
@@ -4739,7 +4368,6 @@ static const c8 * const hlsl_write_tex =
         "(t1_write_tex[uint3((pos), 0)] = t1_pack_rgba8(color))\n"
     "#define T1_write_tex_size(t) t1_write_tex_size()\n";
 
-// The load and store functions of the types that aren't structs
 static void cat_hlsl_prims(Buf * b) {
     for (u32 p = 0; p < sizeof(hlsl_prims) / sizeof(hlsl_prims[0]); p++) {
         const HlslPrim * prim = &hlsl_prims[p];
@@ -4778,7 +4406,6 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
     u32 count = c->count;
     unit_begin(g, entry_f);
 
-    // The globals and helpers go before the shaders, after T1's headers
     Buf globals_buf;
     globals_buf.cap = 64 * 1024;
     globals_buf.data = T1_mem_malloc_managed(globals_buf.cap);
@@ -4788,7 +4415,6 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
     Buf * gl = &globals_buf;
     buf_cat(gl, "\n");
 
-    // whether the functions this unit keeps read textures
     b8 reads_textures = 0;
     for (u32 f = 0; f < c->funcs_size; f++) {
         if (!g->reachable[f]) { continue; }
@@ -4805,7 +4431,6 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
             }
         }
     }
-    // or a macro of theirs could
     for (u32 t = 0; t < count && !reads_textures; t++) {
         if (kind(t) != SK_PREPROC) { continue; }
         const c8 * text = T1_token_text(tz, t);
@@ -4822,7 +4447,6 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
     }
     cat_hlsl_textures(gl, e->stage, reads_textures);
 
-    // lines for the backend, after the unit's marker line
     c8 header_data[1024];
     Buf header_buf = {header_data, 0, 1024, 0};
     header_data[0] = '\0';
@@ -4834,7 +4458,6 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
     Buf * pro = &prologue_buf;
     buf_cat(pro, "\n");
 
-    // the head's parameters, which replace the entry point's
     c8 params_data[1024];
     Buf params_buf = {params_data, 0, 1024, 0};
     params_data[0] = '\0';
@@ -4843,11 +4466,8 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
     u32 threads[3] = {16, 16, 1};
     if (e->stage == STAGE_KERNEL) { kernel_group_size(e, threads); }
     if (e->stage == STAGE_KERNEL) {
-        /*
-        A grid of more than 65535 groups a dimension is dispatched in
-        parts, t1_grid_start is the part's first thread (see
-        T1_gpu_d3d11.c)
-        */
+        // must match T1_gpu_d3d11.c: a grid of more than 65535 groups a dimension is
+        // dispatched in parts, t1_grid_start the part's first thread
         buf_cat(gl,
             "cbuffer T1Grid : register(b0) {\n"
             "    uint3 t1_grid_size;\n"
@@ -4868,11 +4488,8 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
             buf_cat(pro, "    if (any(t1_dtid >= t1_grid_size)) { return; }\n");
         }
     } else if (e->stage == STAGE_VERTEX) {
-        /*
-        Metal's [[vertex_id]] counts from the draw's first vertex, D3D's
-        SV_VertexID from 0 whatever the StartVertexLocation, so the draw
-        passes its first vertex (see T1_gpu_d3d11.c)
-        */
+        // Metal's [[vertex_id]] counts from the draw's first vertex, D3D's
+        // SV_VertexID from 0: T1_gpu_d3d11.c passes the first vertex
         buf_cat(gl,
             "cbuffer T1Draw : register(b0) {\n"
             "    uint t1_vertex_start;\n"
@@ -4885,7 +4502,6 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
             "    uint t1_vertex_id = t1_part_vertex_id + t1_vertex_start;\n");
     }
 
-    // a fragment's stage_in, and its member at [[position]] if any
     u32 stage_in_name = UINT32_MAX;
     u32 stage_in_position = UINT32_MAX;
     for (u32 p = 0; p < e->params_size; p++) {
@@ -4909,7 +4525,7 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
         }
     }
 
-    u32 uav_slot = 1; // u0 is the write_tex
+    u32 uav_slot = 1;
     b8 frag_coord = 0;
 
     for (u32 p = 0; p < e->params_size; p++) {
@@ -4934,11 +4550,8 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
                 fail(g, start, "a buffer parameter must be a pointer");
                 continue;
             }
-            /*
-            Only what a pass binds: T1_FRAME_CONSTS_I, T1_PARAMS_I and
-            its buffers, writable ones only its buffers. Anything else
-            would read zeros (or drop writes) on Direct3D without a word
-            */
+            // only what a pass binds: anything else reads zeros (or drops writes) on
+            // Direct3D without a word
             s64 n = eval_attr_arg(c, attr, "buffer");
             b8 pass_buf = n >= T1_BUFS_I && n < T1_BUFS_I + T1_PASS_BUFS_CAP;
             if (n != T1_FRAME_CONSTS_I && n != T1_PARAMS_I && !pass_buf) {
@@ -5041,12 +4654,10 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
         buf_cat(hp, "float4 t1_frag_coord : SV_Position");
     }
 
-    // the unit's marker line, its lines for the backend and the prelude
     static const c8 * const stage_names[] = {"", "vert", "frag", "comp"};
     buf_cat(g->out, "//T1_UNIT ");
     buf_cat(g->out, stage_names[e->stage]);
     buf_cat(g->out, " ");
-    // as the head names it (e.g. "sample_"), the backend compiles that
     cat_name(g->out, e->name_i);
     buf_cat(g->out, "\n");
     if (e->stage == STAGE_KERNEL) {
@@ -5098,7 +4709,6 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
     buf_cat(gl, "\n");
     if (gl->overflow) { fail(g, e->name_i, "too many globals"); }
     {
-        // before the first of the client's tokens this unit keeps
         u32 first = g->user_first_token;
         while (first < count && g->u_drop[first]) { first++; }
         u32 s = str_begin(g);
@@ -5151,24 +4761,7 @@ void T1_shader_to_hlsl(
     gen_end(&g, good, "T1_shader_to_hlsl() ran out of room");
 }
 
-/*
-TRANSLATION TO WGSL FOR WEBGPU
-
-WGSL has no preprocessor, so T1 runs one first (THE PREPROCESSOR below):
-what the translation sees is the shaders with their macros expanded and
-the #if branches they take, as Metal's compiler would see them
-(__METAL_VERSION__ and T1_WGSL defined). Then, like the other
-translations, every entry point becomes a unit of its own that starts with
-a line "//T1_UNIT vert|frag|comp name", WGSL that WebGPU compiles as it is.
-*/
-
-/*
-THE PREPROCESSOR: C's, for what shaders use: #define (with parameters, #
-and ##), #undef, #if, #ifdef, #ifndef, #elif, #else, #endif with defined()
-and integer arithmetic, #error. #pragma lines go, #include fails. Lines stay
-where they were (a directive leaves an empty line), so errors after it give
-the line numbers of the text it was given
-*/
+// a directive leaves an empty line, so errors keep the text's line numbers
 
 #define PP_MACROS_CAP 1024
 #define PP_PARAMS_CAP 16
@@ -5177,23 +4770,23 @@ the line numbers of the text it was given
 
 typedef struct {
     const c8 * name;
-    const c8 * body; // without comments or line continuations
+    const c8 * body;
     const c8 * params[PP_PARAMS_CAP];
     u32 params_n[PP_PARAMS_CAP];
     u32 name_n;
     u32 body_n;
     u32 params_size;
     b8 function_like;
-    b8 undefined; // by an #undef
+    b8 undefined;
 } PPMacro;
 
 typedef struct {
     PPMacro macros[PP_MACROS_CAP];
     u32 macros_size;
-    Buf bodies; // where macro bodies are kept
-    u32 disabled[PP_DEPTH_CAP]; // the macros being expanded
+    Buf bodies;
+    u32 disabled[PP_DEPTH_CAP];
     u32 disabled_size;
-    const c8 * why; // the first error, NULL for none
+    const c8 * why;
     u32 why_line;
     u32 line;
 } PP;
@@ -5210,7 +4803,6 @@ static void pp_fail(PP * pp, const c8 * why) {
     }
 }
 
-// The length of the space or comment at s, 0 if it isn't one
 static u32 pp_space(const c8 * s, const c8 * end, const b8 newlines) {
     const c8 * p = s;
     while (p < end) {
@@ -5234,7 +4826,6 @@ static u32 pp_space(const c8 * s, const c8 * end, const b8 newlines) {
     return (u32)(p - s);
 }
 
-// A name's or a number's length at s (a pp-number: 1.5e-3f, 0x1Fu)
 static u32 pp_word(const c8 * s, const c8 * end) {
     const c8 * p = s;
     if (p < end && pp_name_start(*p)) {
@@ -5260,7 +4851,6 @@ static u32 pp_word(const c8 * s, const c8 * end) {
     return (u32)(p - s);
 }
 
-// The macro named name, the latest defined, UINT32_MAX for none
 static u32 pp_find(const PP * pp, const c8 * name, const u32 n) {
     for (u32 m = pp->macros_size; m-- > 0;) {
         const PPMacro * mac = &pp->macros[m];
@@ -5284,10 +4874,6 @@ static b8 pp_is_disabled(const PP * pp, const u32 m) {
 static void pp_expand(
     PP * pp, const c8 * s, const u32 n, Buf * out, const u32 depth);
 
-/*
-A function-like macro's arguments, from the '(' at s: their ranges, and
-where the call ends (after its ')'). 0 if it doesn't close
-*/
 static b8 pp_args(
     const c8 * s,
     const c8 * end,
@@ -5323,7 +4909,6 @@ static b8 pp_args(
     return 0;
 }
 
-// The index of the parameter named so, UINT32_MAX if it isn't one
 static u32 pp_param(const PPMacro * m, const c8 * name, const u32 n) {
     for (u32 p = 0; p < m->params_size; p++) {
         if (
@@ -5351,11 +4936,6 @@ static void pp_trim(const c8 ** text, u32 * n) {
     }
 }
 
-/*
-A function-like macro's body with its parameters replaced: by the argument
-as it is next to ## (which joins the two), else by the argument expanded.
-#param becomes the argument as a string
-*/
 static void pp_substitute(
     PP * pp,
     const PPMacro * m,
@@ -5367,7 +4947,7 @@ static void pp_substitute(
 {
     const c8 * s = m->body;
     const c8 * end = m->body + m->body_n;
-    b8 paste_next = 0; // the last thing written was followed by ##
+    b8 paste_next = 0;
     while (s < end) {
         const u32 space = pp_space(s, end, 1);
         if (space > 0) {
@@ -5376,7 +4956,6 @@ static void pp_substitute(
             continue;
         }
         if (s + 1 < end && s[0] == '#' && s[1] == '#') {
-            // drop the space written before it
             while (
                 out->size > 0 &&
                 (out->data[out->size - 1] == ' ' ||
@@ -5390,7 +4969,6 @@ static void pp_substitute(
             continue;
         }
         if (*s == '#') {
-            // #param: the argument as a string
             const c8 * p = s + 1;
             p += pp_space(p, end, 0);
             const u32 w = pp_word(p, end);
@@ -5410,7 +4988,6 @@ static void pp_substitute(
         const u32 w = pp_word(s, end);
         if (w > 0) {
             const u32 k = pp_name_start(*s) ? pp_param(m, s, w) : UINT32_MAX;
-            // whether ## follows it
             const c8 * after = s + w;
             after += pp_space(after, end, 1);
             const b8 pasted_after =
@@ -5477,7 +5054,6 @@ static void pp_expand(
             continue;
         }
 
-        // a function-like macro is called only when a '(' follows
         const c8 * open = s + w;
         open += pp_space(open, end, 1);
         if (open >= end || *open != '(') {
@@ -5493,7 +5069,6 @@ static void pp_expand(
             pp_fail(pp, "a macro's call doesn't close");
             return;
         }
-        // f() is a call without arguments
         if (args_size == 1 && mac->params_size == 0) {
             const c8 * a = args[0];
             u32 an = args_n[0];
@@ -5519,7 +5094,6 @@ static void pp_expand(
         pp->disabled_size--;
         T1_mem_free_managed(body.data);
 
-        // the call's lines stay lines
         for (const c8 * p = s; p < after; p++) {
             if (*p == '\n') { buf_cat(out, "\n"); }
         }
@@ -5527,10 +5101,6 @@ static void pp_expand(
     }
 }
 
-/*
-The arithmetic of #if: C's integer operators on numbers, after defined() and
-the macros were replaced. A name that's left is 0, like in C
-*/
 typedef struct {
     const c8 * s;
     const c8 * end;
@@ -5550,7 +5120,6 @@ static b8 pp_eval_at(PPEval * e, const c8 * op) {
         e->s + n <= e->end &&
         T1_std_are_equal_strings_of_length(e->s, op, n))
     {
-        // not the start of a longer operator: < and <<, & and &&, = and ==
         const c8 next = e->s + n < e->end ? e->s[n] : '\0';
         if (n == 1 && (next == op[0] || next == '=') &&
             (op[0] == '<' || op[0] == '>' || op[0] == '&' || op[0] == '|' ||
@@ -5609,7 +5178,6 @@ static s64 pp_eval_unary(PPEval * e) {
     return v;
 }
 
-// binary operators by precedence, lowest first
 static s64 pp_eval_binary(PPEval * e, const u32 level) {
     static const c8 * const ops[][4] = {
         {"||", NULL}, {"&&", NULL}, {"|", NULL}, {"^", NULL}, {"&", NULL},
@@ -5660,9 +5228,7 @@ static s64 pp_eval_ternary(PPEval * e) {
     return c;
 }
 
-// An #if's or #elif's condition (the text after the keyword)
 static b8 pp_condition(PP * pp, const c8 * s, const c8 * end) {
-    // defined X and defined(X) first, the macros can't touch them
     Buf replaced;
     replaced.cap = (u32)(end - s) + 64;
     replaced.data = T1_mem_malloc_managed(replaced.cap);
@@ -5716,7 +5282,6 @@ static b8 pp_condition(PP * pp, const c8 * s, const c8 * end) {
     return v != 0;
 }
 
-// #define at s (after "define"), to the directive's end
 static void pp_define(PP * pp, const c8 * s, const c8 * end) {
     s += pp_space(s, end, 0);
     const u32 w = pp_word(s, end);
@@ -5752,7 +5317,6 @@ static void pp_define(PP * pp, const c8 * s, const c8 * end) {
             if (s < end && *s == ',') { s++; }
         }
     }
-    // the body without its comments and line continuations
     const u32 start = pp->bodies.size;
     s += pp_space(s, end, 0);
     while (s < end) {
@@ -5769,15 +5333,10 @@ static void pp_define(PP * pp, const c8 * s, const c8 * end) {
     m->body = pp->bodies.data + start;
     m->body_n = pp->bodies.size - start;
     pp_trim(&m->body, &m->body_n);
-    // (the next body starts after a 0, these point into the buffer)
     buf_cat_n(&pp->bodies, "", 0);
     pp->bodies.size += 1;
 }
 
-/*
-The text with its directives done and its macros expanded, NULL (and
-*why) if it has an error. defines are made before the text's first line
-*/
 static c8 * pp_run(
     const c8 * text,
     const c8 * const * defines,
@@ -5802,7 +5361,6 @@ static c8 * pp_run(
     out.size = 0;
     out.overflow = 0;
 
-    // the #if levels: whether the branch is taken, whether one was
     b8 taken[PP_IFS_CAP];
     b8 any_taken[PP_IFS_CAP];
     u32 ifs = 0;
@@ -5810,11 +5368,10 @@ static c8 * pp_run(
 
     const c8 * end = text + n;
     const c8 * s = text;
-    const c8 * segment = text; // text since the last directive, not done
+    const c8 * segment = text;
     pp->line = 1;
     u32 segment_line = 1;
     while (s < end && pp->why == NULL) {
-        // the start of a line: a directive?
         const c8 * p = s;
         while (p < end && (*p == ' ' || *p == '\t')) { p++; }
         const c8 * line_end = s;
@@ -5827,7 +5384,6 @@ static c8 * pp_run(
         }
         if (p >= end || *p != '#') {
             if (!active) {
-                // an empty line instead, and the segment starts after it
                 u32 lines = 1;
                 for (const c8 * q = s; q < line_end; q++) {
                     if (*q == '\n') { lines++; }
@@ -5847,7 +5403,6 @@ static c8 * pp_run(
             continue;
         }
 
-        // the text before it, with the macros as they are now
         {
             const u32 line = pp->line;
             pp->line = segment_line;
@@ -5906,11 +5461,9 @@ static c8 * pp_run(
         } else if (active && PP_IS("include")) {
             pp_fail(pp, "no #include in shaders");
         }
-        // (#pragma and anything else in an inactive branch: nothing)
         #undef PP_IS
         active = ifs == 0 || taken[ifs - 1];
 
-        // the directive's lines stay, empty
         for (const c8 * q = s; q < line_end; q++) {
             if (*q == '\n') { buf_cat(&out, "\n"); pp->line++; }
         }
@@ -5938,42 +5491,34 @@ static c8 * pp_run(
     return out.data;
 }
 
-/*
-The layout a WebGPU backend must match:
-- @group(0) @binding(n): buffer(n), a storage buffer (an array of the
-  buffer's type: read-only if it's const or constant, or in a vertex
-  function; a kernel's buffer used with T1_atomic_*() is atomic<u32>s)
-- @group(1) @binding(0) to (T1_TEXARRAYS_CAP - 1): T1Textures, a
-  texture_2d_array<f32> each; bindings T1_WGSL_SAMPLERS_B and up: the
-  samplers T1_nearest, T1_linear and T1_linear_repeat
-- @group(1) @binding(T1_WGSL_WRITE_TEX_B): a compute pass's write_tex, an
-  rgba8unorm write-only storage texture of its slice (WebGPU can't read and
-  write rgba8unorm in one), and @binding(T1_WGSL_WRITE_TEX_READ_B), for a
-  kernel that reads it, a texture_2d<f32> of a copy of the slice as it was
-  before the pass
-- @group(1) @binding(T1_WGSL_GRID_B): kernels' grid, a uniform of two
-  vec3<u32>: the grid's size and (16 bytes in) the first thread of this
-  dispatch; threads past the size return right away (not in a kernel with
-  a T1_threadgroup_barrier(): its grid is a multiple of its group)
-- every binding a unit uses is listed after its T1_UNIT line, a line
-  "//T1_BIND group binding kind" each, kind one of read, rw, atomic, tex,
-  sampler, write_tex, write_tex_read, grid; a kernel's "//T1_THREADS x y
-  z" is its group
-- stage structs: [[position]] is @builtin(position), [[color(n)]]
-  @location(n), the other members @location(0) and up in their order
-- buffers keep MSL's layout: a 3-component vector takes 16 bytes
-  (@size(16)), #pragma pack() can't make anything smaller than WGSL's
-  alignment
-- clip space, texture coordinates and the winding of front faces are
-  Metal's already
-*/
+// The layout a WebGPU backend must match:
+// - @group(0) @binding(n): buffer(n), a storage buffer (an array of the
+//   buffer's type: read-only if it's const or constant, or in a vertex
+//   function; a kernel's buffer used with T1_atomic_*() is atomic<u32>s)
+// - @group(1) @binding(0) to (T1_TEXARRAYS_CAP - 1): T1Textures, a
+//   texture_2d_array<f32> each; bindings T1_WGSL_SAMPLERS_B and up: the
+//   samplers T1_nearest, T1_linear and T1_linear_repeat
+// - @group(1) @binding(T1_WGSL_WRITE_TEX_B): a compute pass's write_tex, an
+//   rgba8unorm write-only storage texture of its slice (WebGPU can't read and
+//   write rgba8unorm in one), and @binding(T1_WGSL_WRITE_TEX_READ_B), for a
+//   kernel that reads it, a texture_2d<f32> of a copy of the slice as it was
+//   before the pass
+// - @group(1) @binding(T1_WGSL_GRID_B): kernels' grid, a uniform of two
+//   vec3<u32>: the grid's size and (16 bytes in) the first thread of this
+//   dispatch
+// - every binding a unit uses is listed after its T1_UNIT line, a line
+//   "//T1_BIND group binding kind" each, kind one of read, rw, atomic, tex,
+//   sampler, write_tex, write_tex_read, grid; a kernel's "//T1_THREADS x y
+//   z" is its group
+// - stage structs: [[position]] is @builtin(position), [[color(n)]]
+//   @location(n), the other members @location(0) and up in their order
+// - buffers keep MSL's layout: a 3-component vector takes 16 bytes (@size(16))
 
 #define T1_WGSL_SAMPLERS_B T1_TEXARRAYS_CAP
 #define T1_WGSL_WRITE_TEX_B (T1_TEXARRAYS_CAP + 3)
 #define T1_WGSL_GRID_B (T1_TEXARRAYS_CAP + 4)
 #define T1_WGSL_WRITE_TEX_READ_B (T1_TEXARRAYS_CAP + 5)
 
-// WGSL's keywords and reserved words that can be C names, they get a '_'
 static const c8 * const wgsl_reserved[] = {
     "alias", "const_assert", "continuing", "diagnostic", "enable", "fn",
     "let", "loop", "override", "requires", "var", "bitcast", "array",
@@ -6010,7 +5555,6 @@ static b8 is_wgsl_reserved(const u32 i) {
         i, wgsl_reserved, sizeof(wgsl_reserved) / sizeof(wgsl_reserved[0]));
 }
 
-// The C types as aliases, so the shaders' type names stay
 #define T1_WGSL_SEL(T) \
     "fn t1_sel_" T "(c: bool, a: " T ", b: " T ") -> " T " " \
     "{ return select(b, a, c); }\n"
@@ -6062,7 +5606,6 @@ static const c8 * const wgsl_prelude =
 #undef T1_WGSL_SELS
 #undef T1_WGSL_ROUND
 
-// a VType's name, as the prelude's helpers are named: float3, uint, ...
 static b8 cat_vtype(Buf * b, const VType t) {
     if (t.array || t.width < 1 || t.width > 4) { return 0; }
     const c8 * base =
@@ -6076,7 +5619,6 @@ static b8 cat_vtype(Buf * b, const VType t) {
     return 1;
 }
 
-// The arguments of the call whose '(' is at open: their token ranges
 static u32 call_args(
     const Check * c,
     const u32 open,
@@ -6108,7 +5650,6 @@ static u32 call_args(
     return size;
 }
 
-// The type of the expression from first to end (exclusive), none if unsure
 static VType vtype_of_range(const Check * c, const u32 first, const u32 end) {
     VParse * p = T1_mem_malloc_managed(sizeof(VParse));
     T1_std_memset(p, 0, sizeof(VParse));
@@ -6139,17 +5680,13 @@ static b8 wgsl_in_params(const Check * c, const u32 i) {
     return 0;
 }
 
-/*
-Whole-file edits that need no types: what's spelled another way, what's
-dropped, calls of C's forms WGSL has as operators
-*/
 static void wgsl_global_edits(Gen * g) {
     Check * c = g->c;
 
     for (u32 i = 0; i < c->count; i++) {
         const u32 k = kind(i);
         if (k == SK_ATTR) {
-            g->g_skip[i] = 1; // the structs and entry points use them
+            g->g_skip[i] = 1;
         } else if (is(i, "static") || is(i, "inline") || is(i, "constexpr")) {
             g->g_skip[i] = 1;
         } else if (
@@ -6175,7 +5712,6 @@ static void wgsl_global_edits(Gen * g) {
             g->g_skip[i + 3] = 1;
         } else if (is(i, "typedef")) {
             if (is(i + 1, "struct") && is_punct(i + 2, "{")) {
-                // typedef struct {...} Name; -> struct Name {...}
                 const u32 name = after_match(c, i + 2, "{", "}");
                 u32 s = str_begin(g);
                 buf_cat(&g->arena, "struct ");
@@ -6195,16 +5731,13 @@ static void wgsl_global_edits(Gen * g) {
             is(i, "struct") && kind(i + 1) == SK_IDENT &&
             is_punct(i + 2, "{"))
         {
-            // struct Name {...}; -> struct Name {...}
             const u32 close = after_match(c, i + 2, "{", "}") - 1;
             if (is_punct(close + 1, ";")) { g->g_skip[close + 1] = 1; }
         } else if (is_cast(c, i) && is(i + 1, "void")) {
-            // (void)x; only says x is unused
             const u32 end = unary_end(c, i + 3);
             for (u32 t = i; t < end; t++) { g->g_skip[t] = 1; }
             if (is_punct(end, ";")) { g->g_skip[end] = 1; }
         } else if (is_cast(c, i)) {
-            // (type)x -> type(x)
             g->g_skip[i] = 1;
             g->g_repl[i + 2] = "(";
             add_text(g, &g->g_post[unary_end(c, i + 3) - 1], ")");
@@ -6212,8 +5745,7 @@ static void wgsl_global_edits(Gen * g) {
             (is(i, "mul") || is(i, "fmod")) &&
             is_punct(i + 1, "(") && !is_punct(i - 1, "."))
         {
-            // mul(a, b) -> ((a) * (b)), fmod(a, b) -> ((a) % (b)): WGSL's
-            // % on floats truncates, like MSL's fmod
+            // WGSL's % on floats truncates, like MSL's fmod
             u32 starts[2];
             u32 ends[2];
             if (call_args(c, i + 1, starts, ends, 2) != 2) {
@@ -6273,8 +5805,7 @@ static void wgsl_global_edits(Gen * g) {
         {
             g->g_skip[i] = 1; // WGSL has no unary +
         } else if (is_punct(i, "++") || is_punct(i, "--")) {
-            // x++ and ++x: x += 1 (WGSL's ++ is only for integers, and
-            // only a statement)
+            // WGSL's ++ is only for integers, and only a statement
             const c8 * add = is_punct(i, "++") ? " += 1" : " -= 1";
             if (i > 0 && (ends_operand(i - 1) || is_punct(i - 1, ")"))) {
                 g->g_repl[i] = add;
@@ -6285,7 +5816,6 @@ static void wgsl_global_edits(Gen * g) {
         }
     }
 
-    // helpers lose their buffer and texture parameters, calls their args
     for (u32 f = 0; f < c->funcs_size; f++) {
         const Func * fn = &c->funcs[f];
         if (fn->is_entry) { continue; }
@@ -6311,10 +5841,6 @@ static void wgsl_global_edits(Gen * g) {
     }
 }
 
-/*
-A declaration's type as WGSL writes it after the name: ": T", or for an
-array ": array<T, N>"
-*/
 static void cat_wgsl_decl_type(
     Buf * b,
     const u32 type_i,
@@ -6332,10 +5858,6 @@ static void cat_wgsl_decl_type(
     buf_cat(b, ">");
 }
 
-/*
-An initializer's braces from open: an array's become array<T, N>(...), a
-struct's T(...), and their inner braces the element type's constructor
-*/
 static void wgsl_brace_init(
     Gen * g,
     const u32 open,
@@ -6350,7 +5872,6 @@ static void wgsl_brace_init(
     buf_cat(&g->arena, "(");
     g->g_repl[open] = str_end(g, s);
     g->g_repl[close] = ")";
-    // inner lists: the element's type
     for (u32 t = open + 1; t < close; t++) {
         if (!is_punct(t, "{")) { continue; }
         const u32 inner_close = after_match(c, t, "{", "}") - 1;
@@ -6363,15 +5884,9 @@ static void wgsl_brace_init(
             fail(g, t, "a struct's member lists itself in braces");
         }
     }
-    // a trailing comma isn't an argument
     if (is_punct(close - 1, ",")) { g->g_skip[close - 1] = 1; }
 }
 
-/*
-Declarations: const T a = x, b[N] = {...}; -> let a: T = x; let b:
-array<T, N> = array<T, N>(...);. var for the others, const at program
-scope (its constants)
-*/
 static void wgsl_declarations(Gen * g) {
     Check * c = g->c;
     for (u32 i = 0; i + 1 < c->count; i++) {
@@ -6384,7 +5899,6 @@ static void wgsl_declarations(Gen * g) {
             continue;
         }
         if (wgsl_in_struct(c, i) || wgsl_in_params(c, i)) { continue; }
-        // what stands before: a statement's start, a for's '(' or const
         u32 before = i;
         b8 is_const = 0;
         while (before > 0) {
@@ -6406,14 +5920,13 @@ static void wgsl_declarations(Gen * g) {
                 is_punct(b, ":") || kind(b) == SK_ATTR;
             if (!starts) { continue; }
         }
-        if (is(i - 1, "threadgroup")) { continue; } // see threadgroup_decls()
+        if (is(i - 1, "threadgroup")) { continue; }
         const b8 program_scope = func_at(c, i) == NULL;
         const c8 * keyword =
             program_scope ? "const" : (is_const ? "let" : "var");
         for (u32 b = before; b < i; b++) { g->g_skip[b] = 1; }
         g->g_repl[i] = keyword;
 
-        // each declarator
         u32 name = i + 1;
         while (1) {
             u32 count_open = UINT32_MAX;
@@ -6436,7 +5949,6 @@ static void wgsl_declarations(Gen * g) {
                 if (is_punct(t, "{")) {
                     wgsl_brace_init(g, t, i, count_open, count_close);
                 }
-                // to the declarator's end
                 u32 nesting = 0;
                 while (t < c->count) {
                     if (is_punct(t, "(") || is_punct(t, "[") || is_punct(t, "{")) {
@@ -6471,7 +5983,6 @@ static void wgsl_declarations(Gen * g) {
     }
 }
 
-// The struct is a stage's: what a vertex function returns, a stage_in
 static b8 wgsl_stage_struct(const Check * c, const u32 name_i) {
     for (u32 f = 0; f < c->funcs_size; f++) {
         const Func * fn = &c->funcs[f];
@@ -6495,10 +6006,6 @@ static b8 is_vector3_type(const u32 i) {
     return is(i, "float3") || is(i, "int3") || is(i, "uint3");
 }
 
-/*
-Structs: their members as WGSL's "name: T," with the attributes a stage
-needs, a 3-component vector 16 bytes like in MSL
-*/
 static void wgsl_structs(Gen * g) {
     Check * c = g->c;
     for (u32 s = 0; s < c->struct_defs_size; s++) {
@@ -6569,11 +6076,7 @@ static void wgsl_structs(Gen * g) {
     }
 }
 
-/*
-Helpers: T name(P a, Q b) { -> fn name(t1_p_a: P, t1_p_b: Q) -> T {, the
-body starting with var a = t1_p_a; ... (WGSL's parameters can't change).
-Declarations without a body go
-*/
+// WGSL's parameters can't change: the body copies them into vars
 static void wgsl_functions(Gen * g) {
     Check * c = g->c;
     for (u32 f = 0; f < c->funcs_size; f++) {
@@ -6628,7 +6131,6 @@ static void wgsl_functions(Gen * g) {
         add_text(g, &g->g_post[fn->body_open], str_end(g, pro));
     }
 
-    // declarations without a body: Type name(...);
     u32 depth = 0;
     for (u32 i = 0; i + 1 < c->count; i++) {
         if (is_punct(i, "{")) { depth++; }
@@ -6647,7 +6149,6 @@ static void wgsl_functions(Gen * g) {
     }
 }
 
-// The end (exclusive) of the statement that starts at i
 static u32 wgsl_statement_end(const Check * c, const u32 i, const u32 limit) {
     if (i >= limit) { return limit; }
     if (is_punct(i, "{")) { return after_match(c, i, "{", "}"); }
@@ -6689,7 +6190,7 @@ static u32 wgsl_statement_end(const Check * c, const u32 i, const u32 limit) {
     return limit;
 }
 
-// The statement at i gets braces if it has none (WGSL's bodies need them)
+// WGSL's bodies need braces
 static void wgsl_brace(Gen * g, const u32 i, const u32 limit) {
     if (is_punct(i, "{") || i >= limit) { return; }
     const u32 end = wgsl_statement_end(g->c, i, limit);
@@ -6697,18 +6198,7 @@ static void wgsl_brace(Gen * g, const u32 i, const u32 limit) {
     add_text(g, &g->g_post[end - 1], " }");
 }
 
-/*
-A switch: each run of cases that fall into each other becomes one case
-with all their labels (WGSL has no falling through), where each part but
-the last runs only if the selector isn't one of the later parts' labels
-(where the old switch would have come in), like the HLSL translation does
-(see hlsl_switch_edits()). Labels go together (case A, B:), bodies in
-braces, and a switch without a default gets an empty one (WGSL needs one).
-The selector is kept in a let only when a part needs it:
-    switch (x) { case 0: a; case 1: b; break; }
-->  { let t1_swN = (x); switch (t1_swN) { case 0, 1: {
-        if (!(t1_swN == 1)) { a; } b; break; } default: { } } }
-*/
+// WGSL has no falling through and needs a default
 static void cat_wgsl_label_list(
     Buf * b,
     const SwitchSeg * seg,
@@ -6804,7 +6294,6 @@ static void wgsl_switch(Gen * g, const u32 sw) {
     for (u32 k = 0; k < segs_size; k++) {
         u32 end = k;
         while (segs[end].falls) { end++; }
-        // the run's labels together, in front of its first one
         s = str_begin(g);
         buf_cat(&g->arena, "case ");
         b8 first = 1;
@@ -6815,9 +6304,7 @@ static void wgsl_switch(Gen * g, const u32 sw) {
             }
         }
         buf_cat(&g->arena, ": {");
-        // (after the "} " that ends the run before)
         add_text(g, &g->g_pre[segs[k].first_label], str_end(g, s));
-        // each part but the last runs unless the switch came in later
         for (u32 p = k; p < end; p++) {
             s = str_begin(g);
             buf_cat(&g->arena, "if (!(");
@@ -6825,7 +6312,6 @@ static void wgsl_switch(Gen * g, const u32 sw) {
             for (u32 q = p + 1; q <= end; q++) {
                 for (u32 t = segs[q].first_label; t < segs[q].body_start; t++) {
                     if (is(t, "default")) {
-                        // default: none of the switch's labels
                         if (any) { buf_cat(&g->arena, " || "); }
                         any = 1;
                         buf_cat(&g->arena, "(true");
@@ -6866,7 +6352,6 @@ static void wgsl_switch(Gen * g, const u32 sw) {
                 add_text(g, &g->g_post[segs[p].body_end - 1], " }");
             }
         }
-        // the run's case ends before the next label, or the switch's '}'
         const u32 after = end + 1 < segs_size ? segs[end + 1].first_label : close;
         add_text_before(g, &g->g_pre[after], "} ");
         k = end;
@@ -6875,14 +6360,8 @@ static void wgsl_switch(Gen * g, const u32 sw) {
     if (any_falls) { add_text(g, &g->g_post[close], " }"); }
 }
 
-/*
-WGSL can't assign to a swizzle of more than one component, so the value
-goes into a let first and then into each component:
-    v.zx = e;   ->  { let t1_s = (e); v.z = t1_s.x; v.x = t1_s.y; }
-    v.xy *= k;  ->  { let t1_s = (k); v.x *= t1_s; v.y *= t1_s; } (a scalar)
-The base (v) is written again for each, so it must be plain: names,
-members and indices without calls or assignments
-*/
+// WGSL can't assign to a swizzle of more than one component. The base is
+// written again for each, so it must be plain: no calls or assignments
 static void wgsl_swizzle_writes(Gen * g) {
     Check * c = g->c;
     for (u32 f = 0; f < c->funcs_size; f++) {
@@ -6895,7 +6374,6 @@ static void wgsl_swizzle_writes(Gen * g) {
                 continue;
             }
             const u32 op = i + 2;
-            // the chain before it, to the statement's start
             u32 first = i;
             while (first > fn->body_open + 1) {
                 const u32 b = first - 1;
@@ -6905,9 +6383,8 @@ static void wgsl_swizzle_writes(Gen * g) {
             }
             const u32 b = first - 1;
             if (!(is_punct(b, ";") || is_punct(b, "{") || is_punct(b, "}"))) {
-                continue; // not a statement of its own
+                continue;
             }
-            // a vector's swizzle, not a member that's spelled like one
             if (!is_vector(vtype_of_range(c, first, i))) { continue; }
             if (!chain_is_plain(fn, first, i) || is_punct(op, "=") == 0 &&
                 !(is(op, "+=") || is(op, "-=") || is(op, "*=") || is(op, "/=")))
@@ -6946,10 +6423,6 @@ static void wgsl_swizzle_writes(Gen * g) {
     }
 }
 
-/*
-Statements: bodies in braces, do { } while (c); as a loop that breaks in
-its continuing, switch cases in braces with their labels together
-*/
 static void wgsl_statements(Gen * g) {
     Check * c = g->c;
     for (u32 f = 0; f < c->funcs_size; f++) {
@@ -6959,7 +6432,6 @@ static void wgsl_statements(Gen * g) {
             if ((is(i, "if") || is(i, "for") || is(i, "while")) &&
                 is_punct(i + 1, "("))
             {
-                // (a do's while has no body of its own)
                 const u32 close = after_match(c, i + 1, "(", ")");
                 if (is(i, "while") && is_punct(close, ";")) { continue; }
                 wgsl_brace(g, close, limit);
@@ -6976,7 +6448,7 @@ static void wgsl_statements(Gen * g) {
                 const u32 cond_close = after_match(c, body_end + 1, "(", ")") - 1;
                 g->g_repl[i] = "loop";
                 if (is_punct(i + 1, "{")) {
-                    g->g_skip[body_end - 1] = 1; // its '}', after continuing
+                    g->g_skip[body_end - 1] = 1;
                 } else {
                     add_text_before(g, &g->g_pre[i + 1], "{ ");
                 }
@@ -6991,17 +6463,10 @@ static void wgsl_statements(Gen * g) {
     }
 }
 
-/*
-Edits that need types (see VECTOR COMPARISONS IN GLSL for how they're
-found): ?: becomes the prelude's t1_sel_T(c, a, b), round() its t1_round_T(),
-float4x4(x) its t1_mat_fill_float4x4(x), a scalar beside a vector in a
-comparison or in min(), max(), clamp(), step(), smoothstep(), pow(),
-atan2() becomes a vector, a shift by an int shifts by a uint
-*/
 static b8 wgsl_cond_boundary(const u32 i) {
     if (kind(i) == SK_PUNCT) {
         const u32 prec = binary_prec(i);
-        if (prec == 2) { return 1; } // = += ...
+        if (prec == 2) { return 1; }
         return
             is(i, ";") || is(i, ",") || is(i, "?") || is(i, ":") ||
             is(i, "{") || is(i, "}") || is(i, "(") || is(i, "[");
@@ -7024,7 +6489,6 @@ static void wgsl_typed_edits(Gen * g) {
         const Func * fn = &c->funcs[f];
         for (u32 i = fn->body_open + 1; i < fn->body_close; i++) {
             if (is_punct(i, "?")) {
-                // the condition: back to an operator below ?: or a bracket
                 u32 first = i;
                 while (first > fn->body_open + 1) {
                     const u32 b = first - 1;
@@ -7035,7 +6499,6 @@ static void wgsl_typed_edits(Gen * g) {
                     if (wgsl_cond_boundary(b)) { break; }
                     first = b;
                 }
-                // the ':' of this ?, then the end of the second choice
                 u32 colon = i + 1;
                 u32 depth = 0;
                 u32 inner = 0;
@@ -7132,7 +6595,7 @@ static void wgsl_typed_edits(Gen * g) {
                 }
                 if (!is_vector(widest)) { continue; }
                 for (u32 a = 0; a < size; a++) {
-                    if (is(i, "mix") && a == 2) { continue; } // mix(v, v, f)
+                    if (is(i, "mix") && a == 2) { continue; }
                     if (is_scalar(types[a])) {
                         wgsl_widen(g, starts[a], ends[a] - 1, widest);
                     }
@@ -7141,7 +6604,6 @@ static void wgsl_typed_edits(Gen * g) {
         }
     }
 
-    // comparisons of a vector and a scalar: the scalar becomes a vector
     u8 * seen = T1_mem_malloc_managed(c->count + 1);
     T1_std_memset(seen, 0, c->count + 1);
     for (u32 i = 0; i < c->count; i++) {
@@ -7185,7 +6647,6 @@ static void wgsl_typed_edits(Gen * g) {
                 wgsl_widen(g, v->op + 1, v->right_last, v->left);
             }
         }
-        // an integer beside a float becomes a float (as wide as it is)
         for (u32 e = 0; e < p->mixes_size; e++) {
             const VEdit * m = &p->mixes[e];
             if (seen[m->op]) { continue; }
@@ -7205,16 +6666,11 @@ static void wgsl_typed_edits(Gen * g) {
     T1_mem_free_managed(p);
 }
 
-// The buffer T1_atomic_*() is called on at i (its first argument's name)
 static b8 wgsl_atomic_buffer(const u32 call_i, const u32 name_i) {
     return is_atomic_call(call_i) && is_punct(call_i + 1, "(") &&
         same_text(call_i + 2, name_i);
 }
 
-/*
-Calls of T1's helpers and atomics, per unit (a texture helper needs to
-know the stage)
-*/
 static void wgsl_helper_calls(
     Gen * g,
     const Func * e,
@@ -7237,7 +6693,6 @@ static void wgsl_helper_calls(
                 continue;
             }
             *uses_textures = 1;
-            // (textures, tex, uv) -> (sampler, u32(tex), uv)
             g->u_repl[i] = sample ? "t1_tex_sample" : "t1_tex_read";
             for (u32 t = starts[0]; t <= ends[0]; t++) { g->u_skip[t] = 1; }
             if (sample) {
@@ -7287,7 +6742,6 @@ static void wgsl_helper_calls(
             for (u32 o = 0; o < sizeof(ops) / sizeof(ops[0]); o++) {
                 if (is(i, ops[o][0])) { g->u_repl[i] = ops[o][1]; }
             }
-            // (b, i, v) -> (&b[i], v)
             g->u_post[i + 1] = "&";
             g->u_repl[ends[0]] = "[";
             const u32 close = after_match(c, i + 1, "(", ")") - 1;
@@ -7428,7 +6882,6 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
             for (u32 t = e->body_open; t < e->body_close; t++) {
                 if (wgsl_atomic_buffer(t, name)) { atomic = 1; }
             }
-            // helpers this unit reaches may use it atomically too
             for (u32 f = 0; f < c->funcs_size && !atomic; f++) {
                 if (!g->reachable[f]) { continue; }
                 const Func * h = &c->funcs[f];
@@ -7579,7 +7032,6 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
         add_text(g, &g->u_post[e->body_open], str_end(g, s));
     }
 
-    // T1Textures: every array and the samplers, and the helpers that pick
     if (uses_textures) {
         for (u32 a = 0; a < T1_TEXARRAYS_CAP; a++) {
             cat_wgsl_bind(binds, 1, a, "tex");
@@ -7600,11 +7052,8 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
             buf_cat(gl, samplers[s]);
             buf_cat(gl, ": sampler;\n");
         }
-        /*
-        Derivatives only in fragment functions (elsewhere the top mip), and
-        those once, before the switch picks the array: each case working
-        them out for itself made sampling many times slower
-        */
+        // derivatives once, before the switch: each case working them out made
+        // sampling many times slower
         const b8 frag = e->stage == STAGE_FRAGMENT;
         buf_cat(gl,
             "fn t1_tex_sample(s: sampler, tex: u32, uv: vec2<f32>) -> "
@@ -7615,7 +7064,6 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
                 "    let ddy = dpdy(uv);\n");
         }
         buf_cat(gl, "    switch (tex >> 11u) {\n");
-        // (the A8 array's red, its only channel, as white with that alpha)
         for (u32 a = 0; a < T1_TEXARRAYS_CAP; a++) {
             const b8 a8 = a == T1_A8_TEXARRAY;
             buf_cat(gl, "        case ");
@@ -7647,7 +7095,6 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
         buf_cat(gl, "        default: { return vec4<f32>(0.0f); }\n    }\n}\n");
     }
 
-    // threadgroup memory: var<workgroup> name: array<T, N>;
     if (e->stage == STAGE_KERNEL) {
         for (u32 t = e->body_open; t < e->body_close; t++) {
             if (!is(t, "threadgroup")) { continue; }
@@ -7715,19 +7162,11 @@ void T1_shader_to_wgsl(
     gen_end(&g, good, "T1_shader_to_wgsl() ran out of room");
 }
 
-/*
-THE PORTABILITY CHECK: what one of MSL, HLSL (FXC) or GLSL refuses, or runs
-differently, and T1 can't translate, is outside the subset for all of them.
-A Mac can't run FXC and Windows can't run Metal, so this is what keeps a
-shader written on one working on the other.
-*/
-
 static u32 next_real(const Check * c, u32 t) {
     while (t < c->count && (kind(t) == SK_PREPROC || c->secondary[t])) { t++; }
     return t;
 }
 
-// Goes past the statement at *at, returns whether every path through it returns
 static b8 statement_returns(const Check * c, u32 * at) {
     const u32 t = next_real(c, *at);
     if (t >= c->count) { *at = t; return 0; }
@@ -7755,10 +7194,6 @@ static b8 statement_returns(const Check * c, u32 * at) {
         *at = s;
         return 0;
     }
-    /*
-    A switch returns if it has a default, nothing breaks out of it (or out of
-    a loop in it: that doesn't matter here, and is rare) and it ends in a return
-    */
     if (is(t, "switch") && is_punct(t + 1, "(")) {
         const u32 open = next_real(c, after_match(c, t + 1, "(", ")"));
         if (is_bracket(c, open, "{")) {
@@ -7769,7 +7204,6 @@ static b8 statement_returns(const Check * c, u32 * at) {
                 if (is(s, "default")) { has_default = 1; }
                 if (is(s, "break")) { breaks = 1; }
             }
-            // the last statement, after a ';', a brace or its label's ':'
             u32 last = after - 2;
             while (
                 last > open + 1 &&
@@ -7793,7 +7227,7 @@ static b8 statement_returns(const Check * c, u32 * at) {
     }
     if (is(t, "do")) {
         u32 s = t + 1;
-        statement_returns(c, &s); // then its while (...);
+        statement_returns(c, &s);
         statement_returns(c, &s);
         *at = s;
         return 0;
@@ -7812,7 +7246,6 @@ static const Func * func_named(const Check * c, const u32 i) {
     return NULL;
 }
 
-// through other functions or itself
 static b8 calls_reach(
     const Check * c,
     const Func * f,
@@ -7842,7 +7275,6 @@ static void check_calls(Check * c, u8 * visited) {
             report(c, fn->name_i, "no recursion");
         }
 
-        // what only a fragment function may use, by itself or its helpers
         for (u32 t = fn->body_open + 1; t < fn->body_close; t++) {
             if (!is(t, "fwidth") && !is(t, "discard_fragment")) { continue; }
             for (u32 e = 0; e < c->funcs_size; e++) {
@@ -7859,7 +7291,6 @@ static void check_calls(Check * c, u8 * visited) {
     }
 }
 
-// The '{' around t, or the function's
 static u32 enclosing_brace(const Check * c, const Func * f, const u32 t) {
     u32 depth = 0;
     for (u32 j = t; j > f->body_open; j--) {
@@ -7872,7 +7303,6 @@ static u32 enclosing_brace(const Check * c, const Func * f, const u32 t) {
     return f->body_open;
 }
 
-// The 'for' whose header t is in, or UINT32_MAX
 static u32 for_of_header(const Check * c, const Func * f, const u32 t) {
     u32 depth = 0;
     for (u32 j = t; j > f->body_open; j--) {
@@ -7895,10 +7325,8 @@ static u32 for_end(const Check * c, const u32 for_i) {
     return s;
 }
 
-/*
-FXC's for variables outlive their loop, and one that has another's name takes
-over from it: a for's variable can't share a name with one around it
-*/
+// FXC's for variables outlive their loop, and one with another's name takes
+// over from it
 static void check_for_names(Check * c, const Func * f) {
     for (u32 t = f->body_open + 1; t < f->body_close; t++) {
         if (!is(t, "for") || !is_punct(t + 1, "(") || c->secondary[t]) {
@@ -7979,13 +7407,8 @@ static u32 shared_index(const u32 t, const Name * shared, const u32 size) {
     return THREADGROUP_DECLS_CAP - 1;
 }
 
-/*
-A write to threadgroup memory that every thread makes to the same place is a
-race in MSL and GLSL, and an error in FXC (X3695) where it can tell: a loop
-over every slot gets past FXC, and is the same race. Its index must depend on
-the thread's position (found by following the kernel's assignments), or it's
-inside an if that does.
-*/
+// a write to threadgroup memory every thread makes to the same place is a race
+// in MSL and GLSL, an error in FXC (X3695), a loop over every slot the same race
 static void check_threadgroup_writes(
     Check * c,
     const Func * f,
@@ -8021,7 +7444,6 @@ static void check_threadgroup_writes(
             if (!is_assign_op(t) || is_punct(t, "++") || is_punct(t, "--")) {
                 continue;
             }
-            // the variable it's written to: where the chain starts
             u32 root = t - 1;
             while (root > f->body_open) {
                 if (is_punct(root, "]")) {
@@ -8081,7 +7503,7 @@ static void check_threadgroup_writes(
         }
     }
 
-    // (undefined in MSL and GLSL, an error in FXC: X4575)
+    // undefined in MSL and GLSL, an error in FXC: X4575
     for (u32 t = f->body_open + 1; t < f->body_close; t++) {
         if (
             is(t, "threadgroup") &&
@@ -8092,7 +7514,6 @@ static void check_threadgroup_writes(
     }
 }
 
-// Whether what's from from to to changes anything but its own value
 static b8 has_side_effects(const Check * c, const u32 from, const u32 to) {
     for (u32 t = from; t < to; t++) {
         if (is_assign_op(t) || is_atomic_call(t) || is(t, "T1_write_tex_write")) {
@@ -8114,7 +7535,6 @@ static b8 has_side_effects(const Check * c, const u32 from, const u32 to) {
     return 0;
 }
 
-// The end of the operand starting at from: at a stop of its bracket level
 static u32 operand_end(const Check * c, const Func * f, const u32 from) {
     u32 t = from;
     while (t < f->body_close) {
@@ -8149,7 +7569,6 @@ static u32 ternary_colon(const Check * c, const Func * f, const u32 q) {
     return t;
 }
 
-// The type of from..to, none if the parser doesn't follow it
 static VType vparse_range(
     const Check * c,
     VParse * p,
@@ -8164,7 +7583,6 @@ static VType vparse_range(
     return p->bad || p->i != to ? vtype_none() : t;
 }
 
-// The first token of the expression around i (up to lower precedence)
 static u32 expression_first(const Check * c, const Func * f, const u32 i) {
     u32 first = i;
     while (first > f->body_open + 1) {
@@ -8194,14 +7612,13 @@ static u32 expression_last(const Check * c, const Func * f, const u32 i) {
     return end;
 }
 
-// One number that isn't a bool: GLSL won't take it as a condition
+// GLSL won't take a number as a condition
 static b8 is_number(const VType t) {
     return
         !t.array && t.width == 1 &&
         (t.base == VB_FLOAT || t.base == VB_INT || t.base == VB_UINT);
 }
 
-// .xx: as a place to write to, one component twice
 static b8 swizzle_repeats(const u32 i) {
     const c8 * n = T1_token_text(tz, i);
     const u32 size = T1_token_size(tz, i);
@@ -8280,8 +7697,7 @@ static void check_expressions(Check * c, const Func * f, VParse * p) {
             }
         }
 
-        // what's assigned must be what it's assigned to, as MSL has it (FXC
-        // cuts vectors short with a warning, and converts them)
+        // FXC cuts vectors short with a warning, and converts them
         if (is_punct(t, "=") && !is_punct(t + 1, "{")) {
             const b8 declared = declares(c, t - 1);
             const u32 first = expression_first(c, f, t);
@@ -8365,7 +7781,6 @@ static void check_initializers(Check * c) {
         if (is_punct(t - 1, "]")) {
             const u32 open = before_match(c, t - 1);
             if (open + 1 == t - 1) {
-                // float a[] = {...}: the size is what's there
             } else if (kind(open + 1) == SK_NUMBER && open + 2 == t - 1) {
                 u32 size = 0;
                 const c8 * n = T1_token_text(tz, open + 1);
@@ -8376,7 +7791,7 @@ static void check_initializers(Check * c) {
                 }
                 if (elements < size) { short_of = 1; }
             } else if (elements == 1) {
-                short_of = 1; // float a[N] = {0};
+                short_of = 1;
             }
         } else if (declares(c, t - 1)) {
             const StructDef * d = find_struct(c, t - 2);
@@ -8438,11 +7853,6 @@ static void check_portable(Check * c) {
     T1_mem_free_managed(visited);
 }
 
-/*
-THE CHECK: the subset's rules, then every translation, so a shader that
-passes on one platform translates on all of them (some rules only show
-while translating, e.g. which buffers a kernel may write)
-*/
 void T1_shader_check(
     const c8 * shader_source,
     u8 * good,

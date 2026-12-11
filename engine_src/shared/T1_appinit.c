@@ -56,7 +56,6 @@ void T1_init(
     if (
         !T1_objc_open_framework(
             "/System/Library/Frameworks/AppKit.framework/AppKit") ||
-        // CAMetalLayer
         !T1_objc_open_framework(
             "/System/Library/Frameworks/QuartzCore.framework/QuartzCore") ||
         !T1_objc_open_framework(
@@ -89,8 +88,6 @@ void T1_init(
     #else
     #error
     #endif
-
-    // (audio waits for T1_audio_start(): the client's fill makes it)
     
     #if T1_PLATFORM_APPLE == T1_ACTIVE
     T1_apple_os_init();
@@ -105,8 +102,7 @@ void T1_init(
     #error
     #endif
     
-    // The writables dir (saves, caches) has to exist before anything is
-    // written to it: nothing else creates it
+    // nothing else creates the writables dir: it must exist before any write
     {
         char writables_dir[512];
         T1_std_memset(writables_dir, 0, 512);
@@ -141,10 +137,6 @@ void T1_init(
 
 
 
-/*
-T1's GPU objects: pipelines, passes, buffers and texture arrays. Every app
-that opens a window needs them, it shows a T1Tex.
-*/
 static void T1_appinit_gpu_modules(
     char ** const fatal_error)
 {

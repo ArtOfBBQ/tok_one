@@ -61,8 +61,6 @@ void * T1_mem_malloc_unmanaged_aligned(
         aligned_to >= sizeof(void*) &&
         (aligned_to & (aligned_to - 1)) == 0);
 
-    // The client's function aligns like malloc(), so we may need to skip
-    // up to aligned_to - 1 bytes
     T1_mem_lock();
     void * base = T1_mem_alloc_forever(size + aligned_to - 1);
     T1_mem_unlock();

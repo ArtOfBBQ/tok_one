@@ -14,7 +14,6 @@ void T1_assert_failed(
     const uint32_t line,
     const char * condition)
 {
-    // the line's digits, last first
     char digits[11];
     u32 digits_size = 0;
     u32 rest = line;

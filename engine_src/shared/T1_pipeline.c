@@ -8,7 +8,6 @@
 
 T1Pipeline * T1_pipelines = NULL;
 u32 T1_pipelines_size = 0;
-// ids are never reused
 static u32 T1_pipeline_next_id = 1;
 
 static s32 T1_pipeline_fetch_next(void) {

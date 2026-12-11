@@ -7,24 +7,18 @@
 
 u8 T1_gameloop_active = 0;
 
-/*
-When nothing was presented (e.g. the window is hidden), nothing paced the
-client's loop to the display, so T1_frame_update() handles input until the
-next multiple of this many microseconds instead of letting the loop spin
-*/
 #define T1_GAMELOOP_FRAME_STEP_US (1000000 / 60)
-// T1_frame_resized() once the window's size stayed the same this long
 #define T1_GAMELOOP_RESIZE_SETTLE_US 200000
 
 typedef struct {
-    u64 previous_time; // 0 for none, the next elapsed is then 0
-    u64 next_poll_us; // see T1_GAMELOOP_FRAME_STEP_US
+    u64 previous_time;
+    u64 next_poll_us;
     u32 window_tex;
-    b8 frame_begun; // the client's frame, between two T1_frame_update()s
-    b8 frame_resized; // the window settled on a new size
-    b8 window_opened; // the first frame reports a resize right away
-    b8 presented_once; // before that, the OS may report the window hidden
-    b8 run_hidden; // see T1_window_set_pause_when_hidden()
+    b8 frame_begun;
+    b8 frame_resized;
+    b8 window_opened;
+    b8 presented_once;
+    b8 run_hidden;
 } T1GameloopState;
 static T1GameloopState * T1_gl_s = NULL;
 
@@ -53,8 +47,6 @@ void T1_window_open(T1Tex tex, char ** const fatal_error) {
     
     T1_gl_s->window_tex = tex;
     
-    // The client's first frame reports a resize, so it can build its scene
-    // for the window's size there
     T1_gl_s->window_opened = 1;
 }
 
@@ -77,7 +69,6 @@ u8 T1_window_is_fullscreen(void) {
 }
 
 void T1_window_get_size(u32 * width, u32 * height) {
-    // (the OS's points, inside T1: the client sees only pixels)
     const f32 scale = T1_os_get_screen_backing_scale_factor();
     if (width != NULL) { *width = (u32)(T1_global->window_wh[0] * scale); }
     if (height != NULL) { *height = (u32)(T1_global->window_wh[1] * scale); }
@@ -104,10 +95,6 @@ u64 T1_frame_elapsed_us(void) {
 }
 
 
-/*
-After the client's frame: clears its one-shot input events (it has seen
-them by now), polls gamepads and handles fullscreen requests
-*/
 static void T1_gameloop_after_frame(void) {
     T1_io_update_and_clear_for_next_frame();
     
@@ -124,11 +111,6 @@ static void T1_gameloop_after_frame(void) {
     }
 }
 
-/*
-Presenting blocks at the display's refresh rate. Without it, handle input
-until the rest of the frame step has passed, so the client's loop doesn't
-spin.
-*/
 static void T1_gameloop_pump_events(const b8 presented) {
     if (presented) {
         T1_os_window_pump_events(0);
@@ -144,8 +126,6 @@ static void T1_gameloop_pump_events(const b8 presented) {
         }
     }
     
-    // Deadlines a fixed step apart, so oversleeping one doesn't slow down
-    // the next. If we fell behind (a slow frame), restart from now.
     u64 now = T1_os_get_current_time_us();
     T1_gl_s->next_poll_us += T1_GAMELOOP_FRAME_STEP_US;
     if (T1_gl_s->next_poll_us < now) {
@@ -158,7 +138,6 @@ u8 T1_frame_update(void) {
     if (!T1_gameloop_active) { return 0; }
     const b8 windowed = T1_gl_s->window_tex != T1_TEX_NONE;
     
-    // (without a window: no events, no waiting, see T1.h)
     b8 presented = 0;
     if (T1_gl_s->frame_begun) {
         T1_gl_s->frame_begun = 0;
@@ -175,11 +154,7 @@ u8 T1_frame_update(void) {
     
     if (windowed) { T1_gameloop_pump_events(presented); }
     
-    /*
-    A hidden window (minimized or fully covered) pauses the client, and the
-    time it was hidden doesn't count as elapsed. Until the window showed a
-    frame, macOS may report it hidden although it's on screen.
-    */
+        // until the window showed a frame, macOS may call it hidden while it's on screen
     while (
         windowed &&
         !T1_gl_s->run_hidden &&
@@ -195,8 +170,7 @@ u8 T1_frame_update(void) {
         return 0;
     }
     
-    // Waits until the GPU is done with the frame T1_FRAMES_CAP ago, so the
-    // client can write the next one's buffers
+    // before the client writes this frame's buffers: waits for the GPU to free them
     T1_os_gpu_begin_frame();
     
     u64 now = T1_os_get_current_time_us();
@@ -216,7 +190,6 @@ u8 T1_frame_update(void) {
         now - T1_global->last_resize_request_us >=
             T1_GAMELOOP_RESIZE_SETTLE_US)
     {
-        // Until now the window showed its T1Tex scaled to the new size
         T1_global_init();
         T1_global->last_resize_request_us = 0;
         T1_gl_s->frame_resized = 1;

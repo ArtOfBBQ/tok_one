@@ -4,10 +4,6 @@
 #include "T1_stdint.h"
 #include "T1_types_public.h"
 
-/*
-GPU buffers for the client's shaders. A T1Buf is the index of its slot, the
-platform layer keeps the memory itself (see T1_os_gpu_buf_new()).
-*/
 #define T1_BUFS_CAP 256
 
 void T1_buf_init(void);
