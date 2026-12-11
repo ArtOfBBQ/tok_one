@@ -1,11 +1,9 @@
 #include "T1_os.h"
 
 #include <pthread.h>
-#include <errno.h> // for pthreads error codes
-#include <mach/mach_time.h> // the clock (mach, not libc)
+#include <errno.h>
+#include <mach/mach_time.h>
 
-// the kernel's write() (libsystem_kernel, not libc), see
-// T1_os_write_error()
 long write(int fd, const void * bytes, unsigned long size);
 
 #include "T1_std.h"
@@ -16,13 +14,12 @@ long write(int fd, const void * bytes, unsigned long size);
 #include "T1_os_apple_audio.h"
 #include "T1_objc.h"
 
-#include <dlfcn.h> // dlsym(), for a function that may be missing
-#include <fcntl.h> // open(): files, see T1_os_read_file()
+#include <dlfcn.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
-// T1_os_init_mutex_and_return_id()'s, in static memory: T1_os_init() makes
-// the first one, before anything else is set up
+// Static: T1_os_init() makes the first mutex before anything else is set up
 static pthread_mutex_t T1_apple_mutexes[T1_MUTEXES_CAP];
 static u32 T1_apple_mutexes_size = 0;
 
@@ -172,16 +169,12 @@ void T1_os_get_dir_separator(char * recipient) {
     recipient[1] = '\0';
 }
 
-/*
-Microseconds since boot, the time asleep too (mach's continuous clock, in
-its ticks: times numer / denom is nanoseconds)
-*/
 u64 T1_os_get_current_time_us(void)
 {
     static mach_timebase_info_data_t timebase = { 0, 0 };
     if (timebase.denom == 0) { mach_timebase_info(&timebase); }
     const u64 ticks = mach_continuous_time();
-    // (in two steps: ticks * numer alone overflows after a few days)
+    // In two steps: ticks * numer alone overflows after a few days
     const u64 ns =
         (ticks / timebase.denom) * timebase.numer +
         (ticks % timebase.denom) * timebase.numer / timebase.denom;
@@ -212,7 +205,6 @@ void T1_os_audio_start_loop(void)
 #error
 #endif
 
-// 0 if no such file
 static u64 T1_os_apple_get_filesize_unpooled(const char * filepath) {
     struct stat st;
     if (stat(filepath, &st) != 0 || !S_ISREG(st.st_mode)) { return 0; }
@@ -225,12 +217,7 @@ u64 T1_os_get_filesize(
     return T1_os_apple_get_filesize_unpooled(filepath);
 }
 
-/*
-The file's bytes into recip (at most recip_cap of them) and a 0 after them,
-with the system's own calls: Foundation's file reading (NSData, a path
-NSString, a copy out) cost more than the reading itself on hundreds of
-small files
-*/
+// Not Foundation: NSData and NSString cost more than the reading on many small files
 void T1_os_read_file(
     const char * filepath,
     char * recip,
@@ -262,7 +249,7 @@ void T1_os_read_file(
         while (got < want) {
             const ssize_t n = read(fd, recip + got, (size_t)(want - got));
             if (n <= 0) {
-                read_good = n == 0; // (shorter than it said: what there is)
+                read_good = n == 0;
                 break;
             }
             got += (u64)n;
@@ -355,8 +342,6 @@ static b8 T1_os_apple_mkdir_if_not_exist_unpooled(
         return 0;
     }
     
-    // fileExistsAtPath:isDirectory: takes the path and where to put whether
-    // it's a directory (2 arguments)
     u8 is_directory = 0;
     if (
         !T1_objc_msg_2arg(
@@ -515,7 +500,6 @@ void T1_os_get_filenames_in(
     char * filenames,
     const u32 filenames_cap)
 {
-    // (NSFileManager: libc's opendir() and readdir() are what T1 doesn't use)
     void * pool = T1_objc_autorelease_pool_push();
     
     void * ns_path = T1_objc_nsstring_construct(
@@ -555,7 +539,6 @@ void T1_os_get_filenames_in(
             T1_os_apple_s->sel_last_path_component);
         char * cur_result = T1_objc_nsstring_to_cstring(
             nsstr_cur_result);
-        // (hidden files too, like .DS_Store: not those)
         if (
             cur_result == NULL ||
             cur_result[0] == '\0' ||
@@ -651,7 +634,7 @@ void T1_os_start_thread(
         T1_os_apple_start_thread_with_autorelease,
         start);
     T1_assert(result == 0);
-    (void)result; // only used by T1_assert()
+    (void)result;
     // nobody joins our threads: their resources go when they end
     pthread_detach(thread);
 }
@@ -678,11 +661,6 @@ u32 T1_os_get_cpu_logical_core_count(void)
     return (core_count > 0) ? (unsigned int)core_count : 1;
 }
 
-/*
-FONTS: CoreText draws the glyph into a CoreGraphics bitmap. Both are plain C
-APIs, their functions found by name (dlsym) at the first glyph, their types
-declared here: no Objective-C, no headers, nothing linked.
-*/
 typedef struct { f64 x; f64 y; } T1FontCGPoint;
 typedef struct { f64 width; f64 height; } T1FontCGSize;
 typedef struct { T1FontCGPoint origin; T1FontCGSize size; } T1FontCGRect;
@@ -697,7 +675,7 @@ typedef struct {
     u8 (* CFEqual)(const void *, const void *);
     void * (* CTFontCreateWithName)(void *, f64, const void *);
     void * (* CTFontCreateForString)(void *, void *, T1FontCFRange);
-    // (macOS 10.15+: CTFontCreateForString() without it, the system's language)
+    // macOS 10.15+: else CTFontCreateForString(), in the system's language
     void * (* CTFontCreateForStringWithLanguage)(
         void *, void *, T1FontCFRange, void *);
     void * (* CTFontCopyPostScriptName)(void *);
@@ -715,19 +693,17 @@ typedef struct {
     void (* CGContextSetGrayFillColor)(void *, f64, f64);
     void (* CGContextRelease)(void *);
     
-    void * base_font; // the system's font, at base_size
+    void * base_font;
     f32 base_size;
     // CoreText's font of last resort: a box for every codepoint, no glyph
     void * last_resort_name;
-    // T1_font_set_language()'s code, and as a CFString (NULL: the system's)
     char language[T1_FONT_LANGUAGE_CAP];
     void * language_cf;
     u8 language_changed;
-    u8 loaded; // 0: not yet, 1: loaded, 2: failed (no glyphs, ever)
+    u8 loaded;
 } T1AppleFonts;
 static T1AppleFonts T1_apple_fonts;
 
-// a CFString of ASCII text (the caller releases it)
 static void * T1_apple_cfstring(const char * ascii) {
     u16 utf16[64];
     long n = 0;
@@ -788,10 +764,7 @@ static void T1_apple_fonts_load(void) {
     f->loaded = 1;
 }
 
-/*
-The system's font (Helvetica: on every Apple system, CoreText finds the
-rest), at the point size that makes its ascent plus descent size pixels
-*/
+// Helvetica is on every Apple system
 static void * T1_apple_base_font(const f32 size) {
     T1AppleFonts * f = &T1_apple_fonts;
     if (f->base_font != NULL && f->base_size == size) {
@@ -825,11 +798,10 @@ static void * T1_apple_base_font(const f32 size) {
 void T1_os_font_set_language(const char * code) {
     T1AppleFonts * f = &T1_apple_fonts;
     T1_std_strcpy_cap(f->language, T1_FONT_LANGUAGE_CAP, code);
-    // (made at the next glyph: CoreFoundation may not be loaded yet)
+    // Made at the next glyph: CoreFoundation may not be loaded yet
     f->language_changed = 1;
 }
 
-// T1_font_set_language()'s language as a CFString, NULL: the system's
 static void * T1_apple_font_language(void) {
     T1AppleFonts * f = &T1_apple_fonts;
     if (f->language_changed) {
@@ -874,7 +846,6 @@ void T1_os_font_glyph(
     void * base = T1_apple_base_font(size);
     if (base == NULL) { return; }
     
-    // the codepoint in UTF-16, CoreText's text
     u16 utf16[2];
     long units = 1;
     if (codepoint < 0x10000u) {
@@ -886,13 +857,12 @@ void T1_os_font_glyph(
         units = 2;
     }
     
-    // the base font if it has the codepoint, else one that does
     void * text = f->CFStringCreateWithCharacters(NULL, utf16, units);
     if (text == NULL) { return; }
     T1FontCFRange range;
     range.location = 0;
     range.length = units;
-    // (the language picks between e.g. Japanese and Chinese fonts)
+    // The language picks between e.g. Japanese and Chinese fonts
     void * language = T1_apple_font_language();
     void * font =
         language != NULL && f->CTFontCreateForStringWithLanguage != NULL ?
@@ -923,7 +893,6 @@ void T1_os_font_glyph(
         font, T1kCTFontOrientationDefault, glyphs, &advance_size, 1);
     *advance = (f32)advance_size.width;
     
-    // nothing to draw (a space)
     if (!(bounds.size.width > 0.0) || !(bounds.size.height > 0.0)) {
         f->CFRelease(font);
         *good = 1;
@@ -939,7 +908,6 @@ void T1_os_font_glyph(
         return;
     }
     
-    // whole pixels around the ink, and one more for its antialiasing
     const s32 x0 = T1_apple_floor(bounds.origin.x) - 1;
     const s32 y0 = T1_apple_floor(bounds.origin.y) - 1;
     const s32 x1 = T1_apple_ceil(bounds.origin.x + bounds.size.width) + 1;
@@ -948,7 +916,6 @@ void T1_os_font_glyph(
     *h = (u32)(y1 - y0);
     *left = (f32)x0;
     *top = (f32)y1;
-    // (only measured)
     if (alpha == NULL) {
         f->CFRelease(font);
         *good = 1;
@@ -959,10 +926,8 @@ void T1_os_font_glyph(
         return;
     }
     
-    /*
-    An alpha-only bitmap of our memory (its first row the top one), the
-    pen at (-x0, -y0) from its bottom left so the ink lands inside
-    */
+    // CoreGraphics counts from the bottom left: the pen at (-x0, -y0) puts the
+    // ink inside
     T1_std_memset(alpha, 0, *w * *h);
     void * context = f->CGBitmapContextCreate(
         alpha, *w, *h, 8, *w, NULL, T1kCGImageAlphaOnly);

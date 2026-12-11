@@ -132,16 +132,13 @@ void T1_apple_audio_init(u8 * good) {
     *good = 1;
 }
 
-// a buffer filled by the client (see T1_audio_fill_platform())
 static void T1_apple_audio_fill_buffer(T1AudioQueueBufferRef buffer) {
     T1_assert(buffer->mAudioDataByteSize ==
         buffer->mAudioDataBytesCapacity);
-    // 4 bytes a frame: a left and a right 16-bit sample
     const u32 frames = buffer->mAudioDataBytesCapacity / 4;
     T1_audio_fill_platform((s16 *)buffer->mAudioData, frames);
 }
 
-// the queue hands back a buffer it played: filled again and queued again
 static void T1_apple_audio_callback(
     void * in_user_data,
     T1AudioQueueRef queue,
@@ -158,11 +155,9 @@ static void T1_apple_audio_callback(
 }
 
 void T1_apple_audio_start_loop(void) {
-    // a chunk each, see T1_AUDIO_PLATFORM_FRAMES
     T1_assert(T1_AUDIO_PLATFORM_CHUNKS == 2);
     u32 platform_buffer_size_bytes = T1_AUDIO_CHUNK_FRAMES * 4;
     
-    // stereo 16-bit interleaved linear PCM
     T1AudioStreamBasicDescription audio_stream_basic_description;
     audio_stream_basic_description.mSampleRate = 44100.0f;
     audio_stream_basic_description.mFormatID = T1kAudioFormatLinearPCM;
@@ -178,7 +173,6 @@ void T1_apple_audio_start_loop(void) {
     T1AudioQueueRef audio_queue_ref = 0;
     T1AudioQueueBufferRef audio_queue_buffer_refs[2];
     
-    // most of the 0 and NULL params are for compressed formats
     s32 err = T1_aa_s->audio_queue_new_output(
         /* const AudioStreamBasicDescription * _Nonnull inFormat: */
             &audio_stream_basic_description,
@@ -233,8 +227,7 @@ void T1_apple_audio_start_loop(void) {
     buf = audio_queue_buffer_refs[1];
     buf->mAudioDataByteSize = platform_buffer_size_bytes;
     
-    // (filled first, then queued once each: the callback would queue
-    // them as well)
+    // Not through the callback: it would queue them a second time
     T1_apple_audio_fill_buffer(audio_queue_buffer_refs[0]);
     T1_apple_audio_fill_buffer(audio_queue_buffer_refs[1]);
     

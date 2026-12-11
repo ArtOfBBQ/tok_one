@@ -9,7 +9,7 @@
 #include "T1_gameloop.h"
 #include "T1_macro_settings.h"
 
-#include <mach/mach.h> // vm_page_size (mach, not libc)
+#include <mach/mach.h>
 
 #define T1NSUserDomainMask 1
 #define T1NSUTF8StringEncoding 4
@@ -75,7 +75,7 @@ typedef struct {
     void * class_ns_menu_item;
     void * class_ns_date;
     void * class_ns_screen;
-    void * ns_default_run_loop_mode; // an NSString *
+    void * ns_default_run_loop_mode;
     void * sel_new;
     void * sel_window;
     void * sel_make_key_and_order_front;
@@ -132,14 +132,11 @@ typedef struct {
     void * sel_set_submenu;
     void * sel_set_main_menu;
     void * sel_init_with_title_action_key_equivalent;
-    // Scaling the window's T1Tex into the window
     void * sel_set_magnification_filter;
     void * sel_set_contents_gravity;
     void * sel_set_background_color;
     void * func_cf_release;
     void * func_cg_color_create_generic_rgb;
-    // Spans one iteration of the client's main loop, see
-    // T1_os_window_pump_events()
     void * loop_pool;
     b8 framework_good;
     b8 quit_requested;
@@ -148,12 +145,7 @@ typedef struct {
 
 static T1OSMacosState * T1_os_macos_s = NULL;
 
-/*
-- (NSApplicationTerminateReply)
-    applicationShouldTerminate:(NSApplication *) sender;
-Cmd-Q and Quit from the Dock end up here. Instead of letting AppKit exit()
-we ask our own loop to stop, so we shut down the same way as always.
-*/
+// Cmd-Q and the Dock's Quit: our loop stops instead of AppKit's exit()
 static uintptr_t T1_os_macos_app_delegate_should_terminate(
     void * selfptr,
     void * selectptr,
@@ -230,7 +222,6 @@ static u32 T1_apple_keycode_to_tokone_keycode(
         case  50: return T1_IO_KEYBOARD_TILDE;
         case  51: return T1_IO_KEYBOARD_BACKSPACE;
         case  53: return T1_IO_KEYBOARD_ESCAPE;
-        // NUMPAD
         case  65: return T1_IO_KEYBOARD_FULLSTOP;
         case  67: return T1_IO_KEYBOARD_ASTERISK;
         case  69: return T1_IO_KEYBOARD_PLUS;	
@@ -238,7 +229,6 @@ static u32 T1_apple_keycode_to_tokone_keycode(
         case  75: return T1_IO_KEYBOARD_YENSIGN;
         case  76: return T1_IO_KEYBOARD_ENTER;
         case  78: return T1_IO_KEYBOARD_MINUS;
-        // NUMPAD NUMBERS
         case  82: return T1_IO_KEYBOARD_0;
         case  83: return T1_IO_KEYBOARD_1;
         case  84: return T1_IO_KEYBOARD_2;
@@ -339,7 +329,6 @@ static void T1_os_macos_ns_window_mouse_moved(
     (void)selfptr;
     (void)selectorptr;
     
-    // event is an NSEvent *
     if (T1_global->block_mouse) {
         return;
     }
@@ -472,7 +461,6 @@ static void T1_os_macos_ns_window_flags_changed(
     if (modifiers & T1NSEventModifierFlagShift) {
         T1_io_register_keydown(T1_IO_KEYBOARD_SHIFT, 0);
     } else {
-        // does nothing if shift was already up
         T1_io_register_keyup(
             T1_IO_KEYBOARD_SHIFT,
             /* debounces: */ 0);
@@ -482,11 +470,7 @@ static void T1_os_macos_ns_window_flags_changed(
     } else {
         T1_io_register_keyup(T1_IO_KEYBOARD_CONTROL, /* debounces: */ 0);
     }
-    /*
-    Command went up: macOS sends no keyUp for a key released while Command
-    was held (Cmd+A: A goes up unseen), so every key still held goes up
-    (the modifiers keep what their flags say)
-    */
+    // macOS sends no keyUp for a key released while Command was held
     static b8 command_was_down = 0;
     const b8 command_down = (modifiers & T1NSEventModifierFlagCommand) != 0;
     if (command_was_down && !command_down) {
@@ -588,11 +572,10 @@ static u8 T1_os_macos_ns_window_always_true(
     return 1;
 }
 
-static void * window = NULL; // id<T1NSWindow>
-static void * content_view = NULL; // id<NSView>, the window's content view
-// backs content_view, shows the window's T1Tex
-static void * metal_layer = NULL; // id<CAMetalLayer>
-static void * app_delegate = NULL; // id<T1NSAppDelegate>
+static void * window = NULL;
+static void * content_view = NULL;
+static void * metal_layer = NULL;
+static void * app_delegate = NULL;
 
 static void T1_os_macos_ns_window_delegate_window_will_close(
     void * self_ptr,
@@ -601,7 +584,6 @@ static void T1_os_macos_ns_window_delegate_window_will_close(
 {
     (void)self_ptr; (void)selector; (void)notification;
     
-    // T1_frame_update() then returns 0, and the client's loop ends
     T1_os_close_app();
 }
 
@@ -658,11 +640,7 @@ T1_os_macos_ns_window_delegate_window_will_resize_to_size(
     return frame_size;
 }
 
-/*
-The window is no longer the key window (another app, Cmd-Tab): every key and
-button held goes up, as their releases go to whatever has the focus now and
-would never reach us (a key held would stay down)
-*/
+// Releases after losing the key window never reach us: every held key goes up
 static void T1_os_macos_ns_window_delegate_window_did_resign_key(
     void * self_ptr,
     void * selector,
@@ -1058,15 +1036,12 @@ typedef struct {
     void * sel_xaxis;
     void * sel_yaxis;
     void * sel_value;
-    // the GCController being listened to, only ever compared (see
-    // T1_os_gamepad_pick())
     void * active;
 } ObjCFrameworkGCC;
 
 static ObjCFrameworkGCC * T1_mpl_objc = NULL;
 
 static void T1_os_setup_obj_frameworks(void) {
-    // we're assuming no one calls this a 2nd time
     T1_assert(!T1_mpl_objc);
     
     T1_mpl_objc = T1_mem_malloc_unmanaged(
@@ -1125,7 +1100,7 @@ static void update_chain_key(
     update_simple_key(isdown_u32 & 1, T1_io_key);
 }
 
-// an axis's value (a float: not what T1_objc_msg_get_f64() can read)
+// A float: not what T1_objc_msg_get_f64() can read
 static f32 T1_os_gamepad_axis_value(void * axis) {
     if (!axis) { return 0.0f; }
     typedef f32 (* GetF32)(void *, void *);
@@ -1133,7 +1108,6 @@ static f32 T1_os_gamepad_axis_value(void * axis) {
         axis, T1_mpl_objc->sel_value);
 }
 
-// a stick counts as used past this
 #define T1_OS_GAMEPAD_STICK_IN_USE 0.5f
 
 static b8 T1_os_gamepad_pressed(void * parent, void * sel) {
@@ -1159,7 +1133,6 @@ static b8 T1_os_gamepad_stick_used(void * g, void * sel_stick) {
     return 0;
 }
 
-// whether someone's using extended gamepad g right now
 static b8 T1_os_gamepad_in_use(void * g) {
     void * const buttons[] = {
         T1_mpl_objc->sel_button_a,
@@ -1188,11 +1161,7 @@ static b8 T1_os_gamepad_in_use(void * g) {
         T1_os_gamepad_stick_used(g, T1_mpl_objc->sel_right_thumbstick);
 }
 
-/*
-The extended gamepad to listen to, NULL if there's none. The system may list
-other devices as controllers, in any order: every one of them is tried, and
-the last one somebody used stays active until it's idle and another is used.
-*/
+// The system may list other devices as controllers, in any order
 static void * T1_os_gamepad_pick(void) {
     void * list = (void *)T1_objc_msg(
         T1_mpl_objc->class_GCController,
@@ -1261,7 +1230,6 @@ static void T1_os_gamepad_send_keys(void * g) {
     update_chain_key(g, T1_mpl_objc->sel_button_menu, T1_IO_GAMEPAD_MENU);
     update_chain_key(g, T1_mpl_objc->sel_button_options, T1_IO_GAMEPAD_OPTIONS);
     
-    // thumbsticks
     void * left_thumb = (void *)T1_objc_msg(
         g,
         T1_mpl_objc->sel_left_thumbstick);
@@ -1305,7 +1273,7 @@ void T1_os_poll_gamepad_events(void) {
     }
     if (!T1_mpl_objc->class_GCController) { return; }
 
-    // (what the system hands back each frame is let go each frame)
+    // What the system hands back each frame is let go each frame
     void * pool = T1_objc_autorelease_pool_push();
     void * g = T1_os_gamepad_pick();
     if (g) { T1_os_gamepad_send_keys(g); }
@@ -1382,15 +1350,10 @@ u32 T1_os_get_page_size(void) {
 }
 
 void T1_os_close_app(void) {
-    // T1_frame_update() then returns 0, and the client's loop ends
     T1_os_macos_s->quit_requested = 1;
 }
 
-/*
-Pixels per point of the main screen: 2 on retina displays, 1 otherwise.
-Read once at startup (T1_gpu_init(), T1_window_open()), so moving the window
-to a screen with a different scale isn't handled yet.
-*/
+// Read once at startup: a move to a screen of another scale isn't handled
 f32 T1_os_get_screen_backing_scale_factor(void) {
     if (
         T1_os_macos_s == NULL ||
@@ -1401,7 +1364,6 @@ f32 T1_os_get_screen_backing_scale_factor(void) {
     
     void * pool = T1_objc_autorelease_pool_push();
     
-    // [[NSScreen mainScreen] backingScaleFactor]
     void * screen = (void *)T1_objc_msg(
         T1_os_macos_s->class_ns_screen,
         T1_os_macos_s->sel_main_screen);
@@ -1463,13 +1425,6 @@ static void T1_os_macos_create_window(
         T1_os_macos_s->class_T1_ns_window,
         T1_os_macos_s->sel_alloc);
     
-    /*
-    - (instancetype)
-        initWithContentRect:(NSRect) contentRect 
-        styleMask:(NSWindowStyleMask) style 
-        backing:(NSBackingStoreType) backingStoreType 
-        defer:(BOOL) flag;
-    */
     typedef void *(* initWithContentRectFuncType)(
         void *, void *,
         T1NSRect,
@@ -1540,15 +1495,11 @@ static void T1_os_macos_create_window(
         window,
         T1_os_macos_s->sel_make_key_and_order_front,
         0);
-    // above other apps' windows, also if we couldn't take the focus
     T1_objc_msg(window, T1_os_macos_s->sel_order_front_regardless);
     
     T1_objc_autorelease_pool_pop(pool);
 }
 
-/*
-Makes the window's content view an NSView hosting new_layer
-*/
 static void T1_os_macos_set_content_layer(
     void * new_layer,
     char ** const fatal_error)
@@ -1566,7 +1517,6 @@ static void T1_os_macos_set_content_layer(
         return;
     }
     
-    // The window resizes its content view, so the origin doesn't matter
     T1NSRect view_rect = T1_nsrect_make(
         0.0,
         0.0,
@@ -1601,12 +1551,6 @@ static void T1_os_macos_set_content_layer(
     T1_objc_autorelease_pool_pop(pool);
 }
 
-/*
-A CAMetalLayer that presents the window's T1Tex with the device
-T1_gpu_init() created. Its drawables are the T1Tex's size, and Core
-Animation scales them as large as they fit in the window, keeping their
-aspect ratio, with black bands on the sides or on the top and bottom.
-*/
 static void T1_os_macos_attach_metal_layer(
     char ** const fatal_error)
 {
@@ -1635,16 +1579,8 @@ static void T1_os_macos_attach_metal_layer(
     T1_objc_msg_1arg(metal_layer,
         T1_os_macos_s->sel_set_framebuffer_only,
         1);
-    /*
-    Triple buffering: one drawable on screen, one waiting for its refresh,
-    one to draw the next frame into. nextDrawable blocks while all are in
-    use, and with display sync a drawable is only shown at a refresh, so
-    our main loop runs at the display's refresh rate and never tears. With
-    only 2, full screen (where macOS shows the drawable itself and keeps
-    the one on screen until the next refresh) had the main loop wait in
-    nextDrawable before it could even start a frame: a third of the frames
-    took 2 refreshes with the GPU two thirds idle
-    */
+    // 3 drawables: with 2, full screen waited in nextDrawable, a third of the
+    // frames took 2 refreshes with the GPU two thirds idle
     T1_objc_msg_1arg(metal_layer,
         T1_os_macos_s->sel_set_maximum_drawable_count,
         3);
@@ -1665,7 +1601,6 @@ static void T1_os_macos_attach_metal_layer(
         T1_os_macos_s->sel_set_contents_gravity,
         (uintptr_t)T1_objc_nsstring_construct("resizeAspect"));
     
-    // The bands around the image
     typedef void * (* color_create_fn)(f64 r, f64 g, f64 b, f64 a);
     typedef void (* cf_release_fn)(void * cf_object);
     if (
@@ -1693,11 +1628,8 @@ static void T1_os_macos_finish_launching(void * ns_app);
 void T1_os_window_open(
     char ** const fatal_error)
 {
-    /*
-    Become a regular app before making the window: an executable started
-    outside a .app bundle (e.g. from a terminal) starts out as a background
-    process, and a window made then lands on a Space you can't see
-    */
+    // Before the window: outside a .app bundle we start as a background process,
+    // and its window lands on a Space you can't see
     void * ns_app = (void *)T1_objc_msg(
         T1_os_macos_s->class_ns_app,
         T1_os_macos_s->sel_shared_application);
@@ -1729,7 +1661,6 @@ static void T1_os_macos_set_up_main_menu(void * ns_app) {
     T1_std_strcpy_cap(quit_title, 128, "Quit ");
     T1_std_strcat_cap(quit_title, 128, T1_APP_NAME);
     
-    // terminate: goes to our app delegate, which stops our loop
     void * quit_item = (void *)T1_objc_msg(
         T1_os_macos_s->class_ns_menu_item,
         T1_os_macos_s->sel_alloc);
@@ -1764,10 +1695,6 @@ static void T1_os_macos_set_up_main_menu(void * ns_app) {
         (uintptr_t)menubar);
 }
 
-/*
-Dispatches all pending events. If wait_s > 0, first waits up to that long
-for an event to arrive.
-*/
 static void T1_os_macos_pump_events(
     void * ns_app,
     const f64 wait_s)
@@ -1807,7 +1734,6 @@ static void T1_os_macos_pump_events(
             T1_os_macos_s->sel_send_event,
             (uintptr_t)event);
         
-        // Only the first wait may block, drain the rest right away
         until = (void *)T1_objc_msg(
             T1_os_macos_s->class_ns_date,
             T1_os_macos_s->sel_distant_past);
@@ -1816,9 +1742,6 @@ static void T1_os_macos_pump_events(
     T1_objc_msg(ns_app, T1_os_macos_s->sel_update_windows);
 }
 
-/*
-What [NSApp run] would have done for us before entering its loop.
-*/
 static void T1_os_macos_finish_launching(void * ns_app) {
     T1_objc_msg_1arg(
         ns_app,
@@ -1843,11 +1766,7 @@ static void T1_os_macos_finish_launching(void * ns_app) {
 }
 
 void T1_os_window_pump_events(const u64 max_wait_us) {
-    /*
-    The client's loop has no autorelease pool of its own, so we keep one
-    open from here until the next call. Everything autoreleased during a
-    loop iteration (by T1 or by the client calling into T1) is freed here.
-    */
+    // The client's loop has no autorelease pool: one stays open until the next call
     if (T1_os_macos_s->loop_pool != NULL) {
         T1_objc_autorelease_pool_pop(T1_os_macos_s->loop_pool);
     }
@@ -1879,7 +1798,6 @@ u8 T1_os_window_visible(void) {
         return 0;
     }
     
-    // False while minimized or fully covered
     uintptr_t occlusion = T1_objc_msg(
         window,
         T1_os_macos_s->sel_occlusion_state);

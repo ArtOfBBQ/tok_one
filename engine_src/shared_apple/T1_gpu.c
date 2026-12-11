@@ -58,13 +58,10 @@
 
 #define T1MTLStoreActionStore 1
 
-// What a pipeline state draws into. Metal bakes this into the state, so
-// each T1_pipelines entry gets a state per combination, built on first use
-// [[color(k)]] is T1_GPU_TARGET_COLOR_0 << k
+// Metal bakes the targets into a pipeline state: a state per combination
 #define T1_GPU_TARGET_COLOR_0 0x01
 #define T1_GPU_TARGET_DEPTH   0x10
-// color(0) is the window, in its format
-#define T1_GPU_TARGET_WINDOW  0x20 // color(0) is a drawable (BGRA)
+#define T1_GPU_TARGET_WINDOW  0x20
 #define T1_GPU_TARGETS_SIZE   0x40
 
 typedef struct {
@@ -76,7 +73,6 @@ static T1NSRange T1_nsrange_make(
     uintptr_t location,
     uintptr_t length)
 {
-    // 0 length NSRange is legal, but why do it in T1?
     T1_assert(length != 0);
     
     T1NSRange out;
@@ -179,12 +175,8 @@ typedef struct {
     f64 height;
 } T1CGSize;
 
-/*
-A T1_buf_write() or texture update waiting for the next frame: its bytes
-were copied into staging right away, the frame's first blit copies them to
-the T1Buf, or to the texture array's slice (whichever texture the array has
-by then: it may have grown since)
-*/
+// a texture update goes to whichever texture the array has by then: it may
+// have grown since
 #define T1_GPU_BUF_WRITES_CAP 1024
 typedef struct {
     void * staging; // retained
@@ -192,8 +184,6 @@ typedef struct {
     u64 offset;
     u64 size;
     u32 buf_i;
-    // a texture's slice instead (-1: a T1Buf's), of an array tex_w * tex_h
-    // in tex_format: the part at (x, y), w * h pixels
     s32 tex_array_i;
     s32 tex_slice_i;
     u32 tex_w;
@@ -205,34 +195,21 @@ typedef struct {
     u32 h;
 } T1GPUBufWrite;
 
-/*
-Shared memory T1_buf_write() copies into, one per frame in flight: a
-frame's writes all go to its own, which is only reused once the GPU is done
-with that frame. It grows to fit a frame's writes, up to
-T1_GPU_STAGING_MAX_SIZE: a frame that writes more (loading: every mesh at
-once) has its writes copied in pieces, the ones so far sent to the GPU on
-their own and waited for whenever it's full (a wait only then: a frame of
-play writes far less)
-*/
+// one per frame in flight: reused only once the GPU is done with that frame
 #define T1_GPU_STAGING_MIN_SIZE 65536
 #define T1_GPU_STAGING_MAX_SIZE (8u * 1024u * 1024u)
 typedef struct {
     void * buffer;
-    void * combuf; // retained, the last frame that copied from it
+    void * combuf; // retained
     u64 capacity;
     u64 used;
 } T1GPUStaging;
 
-/*
-A T1_buf_read_start(): the next frame copies the bytes to staging (shared
-memory) after its passes, T1_buf_read_finish() hands them over once that
-frame's combuf is done
-*/
 typedef u8 T1GPUBufReadState;
 enum {
     T1_GPU_BUF_READ_FREE = 0,
-    T1_GPU_BUF_READ_QUEUED, // for the next frame
-    T1_GPU_BUF_READ_ENCODED, // into combuf
+    T1_GPU_BUF_READ_QUEUED,
+    T1_GPU_BUF_READ_ENCODED,
 };
 
 typedef struct {
@@ -240,8 +217,7 @@ typedef struct {
     void * combuf; // retained
     u64 offset;
     u64 size;
-    u32 buf_i; // T1_BUFS_CAP for a texture read
-    // a texture read's T1Tex and region
+    u32 buf_i;
     u32 tex;
     u32 tex_x;
     u32 tex_y;
@@ -250,10 +226,6 @@ typedef struct {
     T1GPUBufReadState state;
 } T1GPUBufRead;
 
-/*
-A depth buffer that belongs to a T1Tex: passes with that
-"depth_tex" share it, the first one of the frame clears it
-*/
 #define T1_GPU_TEX_DEPTHS_CAP 16
 typedef struct {
     void * depth;
@@ -271,45 +243,34 @@ typedef struct {
     void * lib;
     void * command_queue;
     
-    // per T1_pipelines entry: its functions from lib ([1] is NULL for
-    // compute), and a state per T1_GPU_TARGET_* combination ([0] for
-    // compute), built on first use
     void * pipeline_funcs[T1_PIPELINES_CAP][2];
     void * pipeline_states[T1_PIPELINES_CAP][T1_GPU_TARGETS_SIZE];
     
     void * opaque_depth_stencil_state;
-    void * additive_depth_stencil_state; // tests depth, doesn't write it
+    void * additive_depth_stencil_state;
     
     #if T1_TEXTURES_ACTIVE == T1_ACTIVE
     void * metal_textures[T1_TEXARRAYS_CAP];
     #elif T1_TEXTURES_ACTIVE == T1_INACTIVE
-    void * metal_textures[1]; // for font only
+    void * metal_textures[1];
     #else
     #error
     #endif
     
-    // T1's own pipeline that draws the window's T1Tex into a drawable,
-    // built on first use, see T1_gpu_present_tex()
     void * present_pls;
     b8 present_pls_failed;
-    // The drawableSize we last gave the CAMetalLayer
     u32 layer_drawable_w;
     u32 layer_drawable_h;
-    // each frame in flight's command buffer (retained), see
-    // T1_gpu_wait_for_frame_slot()
+    // retained
     void * frame_combufs[T1_FRAMES_CAP];
     u64 frames_encoded;
     
-    // the client's T1Bufs, in private GPU memory, NULL for unused
     void * bufs[T1_BUFS_CAP];
-    // T1_buf_write()s the next frame applies first, in order
     T1GPUBufWrite buf_writes[T1_GPU_BUF_WRITES_CAP];
     u32 buf_writes_size;
     T1GPUStaging staging[T1_FRAMES_CAP];
-    // T1_buf_read_start()s, by read id
     T1GPUBufRead buf_reads[T1_BUF_READS_CAP];
     
-    // the depth buffers of passes' "depth_tex"s, by T1Tex
     T1GPUTexDepth tex_depths[T1_GPU_TEX_DEPTHS_CAP];
     
     void * class_mtl_texture_desc;
@@ -411,26 +372,20 @@ typedef struct {
     void * sel_dispatch_groups_indirect;
     void * sel_new_lib_with_source_options_error;
     void * sel_description;
-    // what shaders get at T1_FRAME_CONSTS_I this frame
     T1GPUFrameConsts frame_consts;
     f32 retina_scaling_factor;
-    u64 frame_gpu_us; // see T1_gpu_frame_us()
+    u64 frame_gpu_us;
     u8  frame_i;
     b8  metal_active;
-    b8  samples_bc; // see T1_os_gpu_samples_bc()
+    b8  samples_bc;
     b8  shaders_ready;
     b8  objc_metal_framework_good;
 } AppleGPUState;
 
 static AppleGPUState * ags = NULL;
 
-/*
-Objects returned by new... methods (textures, texture views, descriptors) are
-owned by us: autorelease pools never free them, so we have to release them
-when we drop them. It's safe to release a texture the GPU is still using,
-command buffers keep their own reference until they're done.
-Releases *obj if it's set and clears it.
-*/
+// What new... methods return is ours: autorelease pools never free it.
+// Releasing a texture the GPU still uses is safe: command buffers keep a reference.
 static void T1_gpu_release(void ** obj) {
     if (*obj != NULL) {
         T1_objc_msg(*obj, ags->sel_release);
@@ -477,7 +432,6 @@ static void * T1_gpu_new_render_pipeline_descriptor(
                 T1MTLPixelFormatBGRA8Unorm :
                 ags->pixel_format_renderpass1);
 
-        // only color(0) blends, the others are data (like touch ids)
         if (k == 0 && blend != T1_BLEND_NONE) {
             T1_objc_msg_1arg(
                 color_attachment,
@@ -716,7 +670,7 @@ void T1_apple_gpu_init(
     ags->sel_description = T1_objc_reg_sel(
         "description");
     
-    ags->pixel_format_renderpass1 = T1MTLPixelFormatRGBA8Unorm; // 70
+    ags->pixel_format_renderpass1 = T1MTLPixelFormatRGBA8Unorm;
     
     ags->frame_i = 0;
     
@@ -752,10 +706,7 @@ void T1_apple_gpu_init(
         ags->device,
         ags->sel_new_command_queue);
     
-    /*
-    Whether the GPU samples BC (every Mac's, Intel and Apple silicon alike;
-    asked only if this OS knows how to ask)
-    */
+    // every Mac's GPU samples BC; asked only if this OS knows how to ask
     void * sel_responds = T1_objc_reg_sel("respondsToSelector:");
     void * sel_supports_bc = T1_objc_reg_sel("supportsBCTextureCompression");
     ags->samples_bc =
@@ -770,8 +721,6 @@ void T1_apple_gpu_init(
     return;
 }
 
-// Copies a description of a failed shader attempt into the caller's
-// (optional) error recipient. nserror may be NULL.
 static void T1_gpu_shader_attempt_failed(
     const char * msg,
     void * nserror,
@@ -804,7 +753,6 @@ static void T1_gpu_shader_attempt_failed(
     }
 }
 
-// Sticky: does nothing if *ok is already false
 static void * T1_gpu_new_shader_func(
     void * lib,
     const char * func_name,
@@ -832,7 +780,6 @@ static void * T1_gpu_new_shader_func(
     return func;
 }
 
-// Sticky: does nothing if *ok is already false
 static void * T1_gpu_new_render_pls(
     void * desc,
     const char * pls_name,
@@ -860,7 +807,6 @@ static void * T1_gpu_new_render_pls(
     return pls;
 }
 
-// Sticky: does nothing if *ok is already false
 static void * T1_gpu_new_compute_pls(
     void * func,
     const char * pls_name,
@@ -888,7 +834,6 @@ static void * T1_gpu_new_compute_pls(
     return pls;
 }
 
-// Sticky: does nothing if *ok is already false
 static void * T1_gpu_build_pipeline_state(
     s32 pipeline_i,
     u32 targets,
@@ -914,7 +859,6 @@ static void * T1_gpu_build_pipeline_state(
     return pls;
 }
 
-// Sticky: does nothing if *ok is already false
 static void T1_gpu_get_pipeline_funcs(
     void * lib,
     s32 pipeline_i,
@@ -949,7 +893,6 @@ void T1_os_gpu_pipeline_added(s32 pipeline_i, u8 * good) {
     T1_assert(pipeline_i >= 0);
     T1_assert(pipeline_i < T1_PIPELINES_CAP);
 
-    // checked when the shaders load
     if (ags == NULL || !ags->shaders_ready) { return; }
 
     T1_assert(ags->pipeline_funcs[pipeline_i][0] == NULL);
@@ -981,10 +924,6 @@ void T1_os_gpu_pipeline_deleted(s32 pipeline_i) {
         ags->pipeline_states[pipeline_i]);
 }
 
-/*
-The state to draw (or compute) with pipeline_T1_id into targets, NULL for
-T1_ID_NONE
-*/
 static void * T1_gpu_pipeline_state(
     const u32 pipeline_T1_id,
     u32 targets)
@@ -1007,7 +946,6 @@ static void * T1_gpu_pipeline_state(
     return ags->pipeline_states[i][targets];
 }
 
-// What every Metal library T1 compiles starts with
 static const char * T1_gpu_metal_prelude =
     "#include <metal_stdlib>\n"
     "#include <simd/simd.h>\n"
@@ -1048,11 +986,6 @@ void T1_os_gpu_try_shader_source(
     
     void * pool = T1_objc_autorelease_pool_push();
     
-    /*
-    T1's shader language is a small subset of MSL. What Metal needs to
-    compile it (headers, T1's functions) goes around T1's settings and GPU
-    structs, then the client's shaders follow
-    */
     #if T1_MIPMAPS_ACTIVE == T1_ACTIVE
     #define T1_MIP_FILTER ", mip_filter::nearest"
     #elif T1_MIPMAPS_ACTIVE == T1_INACTIVE
@@ -1061,15 +994,12 @@ void T1_os_gpu_try_shader_source(
     #error
     #endif
     static const char * metal_functions =
-        // the row vector v times the matrix m, never write v * m
         "static inline float4 mul(float4 v, float4x4 m) { return v * m; }\n"
         "static inline float3 mul(float3 v, float3x3 m) { return v * m; }\n"
         "static inline float2 mul(float2 v, float2x2 m) { return v * m; }\n"
-        // a times b, so mul(mul(v, a), b) is mul(v, mul(a, b))
         "static inline float4x4 mul(float4x4 a, float4x4 b) { return a * b; }\n"
         "static inline float3x3 mul(float3x3 a, float3x3 b) { return a * b; }\n"
         "static inline float2x2 mul(float2x2 a, float2x2 b) { return a * b; }\n"
-        // on a buffer of uints, index i: see COMPUTE in T1.h
         "#define T1_ATOMIC_AT(b, i) ((device atomic_uint *)&(b)[i])\n"
         "#define T1_atomic_load(b, i) atomic_load_explicit("
             "T1_ATOMIC_AT(b, i), memory_order_relaxed)\n"
@@ -1106,10 +1036,8 @@ void T1_os_gpu_try_shader_source(
             "T1_ATOMIC_AT(b, i), (e), (v))\n"
         "#define T1_threadgroup_barrier() "
             "threadgroup_barrier(mem_flags::mem_threadgroup)\n"
-        // every texture, the texture(0) of every pass
         "typedef array<texture2d_array<float>, "
             T1_TEX_STR(T1_TEXARRAYS_CAP) "> T1Textures;\n"
-        // a compute pass's \"write_tex\", texture(T1_WRITE_TEX_I)
         "typedef texture2d<float, access::read_write> T1WriteTex;\n"
         "constexpr sampler T1_nearest_smp(\n"
         "    mag_filter::nearest, min_filter::nearest,\n"
@@ -1120,13 +1048,11 @@ void T1_os_gpu_try_shader_source(
         "constexpr sampler T1_linear_repeat_smp(\n"
         "    mag_filter::linear, min_filter::linear,\n"
         "    address::repeat" T1_MIP_FILTER ");\n"
-        // an A8 texture's red (its only channel) as white with that alpha
         "static inline float4 t1_a8(u32 tex, float4 s) {\n"
         "    return T1_TEX_ARRAY_I(tex) == "
             T1_TEX_STR(T1_A8_TEXARRAY) "u ?\n"
         "        float4(1.0f, 1.0f, 1.0f, s.r) : s;\n"
         "}\n"
-        // the T1Tex tex at uv (0 to 1, top left is 0, 0)
         "static inline float4 T1_sample_nearest(\n"
         "    T1Textures t, u32 tex, float2 uv)\n"
         "{\n"
@@ -1145,7 +1071,6 @@ void T1_os_gpu_try_shader_source(
         "    return t1_a8(tex, t[T1_TEX_ARRAY_I(tex)].sample(\n"
         "        T1_linear_repeat_smp, uv, T1_TEX_SLICE_I(tex)));\n"
         "}\n"
-        // the pixel of tex at pos (top left is 0, 0)
         "static inline float4 T1_read(T1Textures t, u32 tex, uint2 pos) {\n"
         "    return t1_a8(tex,\n"
         "        t[T1_TEX_ARRAY_I(tex)].read(pos, T1_TEX_SLICE_I(tex)));\n"
@@ -1219,8 +1144,6 @@ void T1_os_gpu_try_shader_source(
         T1_gpu_get_pipeline_funcs(
             lib, i, new_funcs[i], &ok, error_recip, error_recip_cap);
 
-        // Rebuild the states in use. Pipelines without any get one, so
-        // their shaders are known to link before they're first drawn with
         b8 any_states = 0;
         for (u32 t = 0; t < T1_GPU_TARGETS_SIZE; t++) {
             if (ags->pipeline_states[i][t] == NULL) { continue; }
@@ -1347,11 +1270,6 @@ void T1_os_gpu_update_capacity_if_needed(
         texture_descriptor,
         ags->sel_set_texture_type,
         T1MTLTextureType2DArray);
-    /*
-    Room for twice the slices it had (up to T1_TEX_SLICES_CAP): a texture
-    array that keeps getting new slices (a font's glyphs) is made again and
-    copied only now and then, not for every slice
-    */
     uintptr_t slices = T1_tex_arrays[tex_array_i].images_size;
     if (copy_prev) {
         const uintptr_t doubled =
@@ -1375,8 +1293,6 @@ void T1_os_gpu_update_capacity_if_needed(
         ags->sel_set_storage_mode,
         T1MTLStorageModePrivate);
     
-    // any rgba8 texture can be sampled, drawn to and written by compute
-    // passes, a compressed one only sampled
     const b8 compressed =
         T1_tex_arrays[tex_array_i].format != T1_TEX_FORMAT_RGBA8;
     T1_objc_msg_1arg(
@@ -1397,7 +1313,6 @@ void T1_os_gpu_update_capacity_if_needed(
         T1_tex_arrays[tex_array_i].single_img_height);
     
     #if T1_MIPMAPS_ACTIVE == T1_ACTIVE
-    // one level per halving of the longest side, down to 1 pixel
     const u32 mip_w = T1_tex_arrays[tex_array_i].single_img_width;
     const u32 mip_h = T1_tex_arrays[tex_array_i].single_img_height;
     uintptr_t mip_levels = 1;
@@ -1442,11 +1357,8 @@ void T1_os_gpu_update_capacity_if_needed(
             (uintptr_t)ags->metal_textures[tex_array_i]);
         T1_objc_msg(blitenc, ags->sel_end_encoding);
         
-        /*
-        No waiting: the command buffer keeps the old texture until it's
-        copied, and runs before anything committed after it (the frame,
-        whose first blits are the waiting texture updates)
-        */
+        // no waiting: the command buffer keeps the old texture until it's copied, and
+        // runs before anything committed after it
         T1_objc_msg(combuf, ags->sel_commit);
         
         // We were its only owner once metal_textures moved on
@@ -1472,7 +1384,6 @@ void T1_os_gpu_generate_mipmaps_for_texture_array(
 {
     if (!ags || !ags->metal_active) { return; }
 
-    // no mipmaps for font
     T1_assert(texture_array_i != 0);
 
     void * combuf = (void *)T1_objc_msg(
@@ -1512,7 +1423,6 @@ typedef void (* T1GPUCopyBufToTexFn)(
     /* destinationLevel:(NSUInteger): */ uintptr_t,
     /* destinationOrigin:(MTLOrigin): */ T1MTLOrigin);
 
-// (below, with the T1Buf writes it joins)
 static u8 T1_gpu_queue_tex_write(
     const s32 tex_array_i,
     const s32 tex_slice_i,
@@ -1547,16 +1457,10 @@ void T1_os_gpu_write_tex_slice(
     T1_assert(x + w <= T1_tex_arrays[tex_array_i].single_img_width);
     T1_assert(y + h <= T1_tex_arrays[tex_array_i].single_img_height);
     
-    /*
-    Usually copied into the frame's staging and left for the next frame,
-    which copies it to the texture before it draws anything
-    (T1_gpu_queue_tex_write()): no waiting here. Sent now, and waited for,
-    only if it doesn't fit the staging, or when mipmaps are made right
-    after this (they'd be made of the pixels before it)
-    */
+    // sent now and waited for when mipmaps are made right after: they'd be made
+    // of the pixels before it
     const T1TexFormat format = T1_tex_arrays[tex_array_i].format;
     #if T1_MIPMAPS_ACTIVE == T1_ACTIVE
-    // (a compressed array has no mipmaps)
     const u8 queued = format == T1_TEX_FORMAT_RGBA8 ? 0 :
         T1_gpu_queue_tex_write(tex_array_i, tex_slice_i, x, y, w, h, rgba);
     #elif T1_MIPMAPS_ACTIVE == T1_INACTIVE
@@ -1567,7 +1471,7 @@ void T1_os_gpu_write_tex_slice(
     #endif
     if (queued) { return; }
     
-    // (now: a buffer of its own, page aligned for Metal to use as it is)
+    // page aligned, for Metal to use as it is
     const u32 rgba_size = T1_tex_format_bytes(format, w, h);
     u32 temp_buf_cap = rgba_size;
     T1_assert(temp_buf_cap > 0);
@@ -1576,7 +1480,7 @@ void T1_os_gpu_write_tex_slice(
     }
     
     vm_address_t vm_ptr;
-    vm_size_t vm_size = temp_buf_cap;  // Already a page multiple
+    vm_size_t vm_size = temp_buf_cap;
     kern_return_t err = vm_allocate(mach_task_self(), &vm_ptr, vm_size, VM_FLAGS_ANYWHERE);
     if (err != KERN_SUCCESS) {
         T1_assert(0);
@@ -1584,7 +1488,7 @@ void T1_os_gpu_write_tex_slice(
     }
     
     u8 * temp_src_buf_ptr = (u8 *)vm_ptr;
-    // (vm_allocate()'s pages come zeroed: only the pixels to copy)
+    // vm_allocate()'s pages come zeroed
     T1_std_memcpy(temp_src_buf_ptr, rgba, rgba_size);
     
     void * temp_source_buf = (void *)T1_objc_msg_4arg(
@@ -1604,7 +1508,7 @@ void T1_os_gpu_write_tex_slice(
     void * combuf = (void *)T1_objc_msg(
         ags->command_queue,
         ags->sel_command_buffer);
-    // (the writes waiting go first: one to this slice comes before this one)
+    // the writes waiting go first: one to this slice comes before this one
     T1_gpu_encode_buf_writes(combuf);
     
     void * blit_copy_encoder = (void *)T1_objc_msg(
@@ -1634,11 +1538,7 @@ void T1_os_gpu_write_tex_slice(
 }
 
 
-/*
-Returns a fresh, autoreleased MTLRenderPassDescriptor with no attachments,
-so each pass starts from a clean slate instead of inheriting the previous
-pass's settings. It lives until the frame's autorelease pool is popped.
-*/
+// autoreleased: it lives until the frame's autorelease pool is popped
 static void * T1_gpu_new_render_pass_descriptor(void) {
     return (void *)T1_objc_msg(
         ags->class_mtl_render_pass_desc,
@@ -1646,7 +1546,6 @@ static void * T1_gpu_new_render_pass_descriptor(void) {
 }
 
 
-// A new depth buffer of width * height, NULL if Metal refused
 static void * T1_gpu_new_depth_texture(u32 width, u32 height) {
     void * desc = (void *)T1_objc_msg(
         ags->class_mtl_texture_desc,
@@ -1674,11 +1573,6 @@ static void * T1_gpu_new_depth_texture(u32 width, u32 height) {
     return depth;
 }
 
-/*
-The depth buffer of a pass's "depth_tex", made (again) when it's new or its
-size changed. *clear is set for the first pass of the frame using it.
-When all slots are taken, the one used longest ago is reused.
-*/
 static void * T1_gpu_tex_depth(u32 tex, u32 width, u32 height, b8 * clear) {
     T1GPUTexDepth * found = NULL;
     T1GPUTexDepth * oldest = &ags->tex_depths[0];
@@ -1712,10 +1606,7 @@ static void * T1_gpu_tex_depth(u32 tex, u32 width, u32 height, b8 * clear) {
     return found->depth;
 }
 
-/*
-Returns a new texture view (that the caller owns and must release) of one
-slice of a texture array.
-*/
+// the caller owns the view and must release it
 static void * get_tex_slice(
     s32 at_array_i,
     s32 at_slice_i)
@@ -1773,10 +1664,7 @@ static void T1_gpu_bind_texture_arrays(
     #endif
 }
 
-/*
-What a pass's T1Tex draws into: a new view of the texture's slice that
-*owned says the caller releases. NULL if the texture doesn't exist (yet).
-*/
+// *owned: the caller releases the view
 static void * T1_gpu_pass_target(
     const u32 tex,
     b8 * owned)
@@ -1803,8 +1691,7 @@ static void * T1_gpu_pass_target(
 typedef void (* T1GPUCopyBufFn)(
     void *, void *, void *, uintptr_t, void *, uintptr_t, uintptr_t);
 
-// Encodes the waiting writes (T1_buf_write(), texture updates) into
-// combuf, before anything else
+// must be encoded into combuf before anything else
 static void T1_gpu_encode_buf_writes(void * combuf) {
     if (ags->buf_writes_size == 0) { return; }
     
@@ -1812,8 +1699,6 @@ static void T1_gpu_encode_buf_writes(void * combuf) {
     for (u32 i = 0; i < ags->buf_writes_size; i++) {
         T1GPUBufWrite * w = ags->buf_writes + i;
         if (w->tex_array_i >= 0) {
-            // (a texture deleted, or made again at another size, since: the
-            // write is for what was there)
             void * texture = ags->metal_textures[w->tex_array_i];
             if (
                 texture != NULL &&
@@ -1862,13 +1747,6 @@ static void T1_gpu_encode_buf_writes(void * combuf) {
     st->used = 0;
 }
 
-/*
-Room for size bytes (T1_GPU_STAGING_MAX_SIZE at most) in this frame's
-staging, waiting for the GPU if it still copies from it (from
-T1_FRAMES_CAP frames ago). Returns the buffer (retained for the caller) and
-the offset; NULL with *full set if it's at its largest and has no room left
-(then the writes so far must go first, see T1_os_gpu_buf_write())
-*/
 static void * T1_gpu_staging_alloc(u64 size, u64 * offset, u8 * full) {
     *full = 0;
     T1_assert(size <= T1_GPU_STAGING_MAX_SIZE);
@@ -1943,7 +1821,6 @@ void T1_os_gpu_buf_write(
     if (!ags || !ags->metal_active) { return; }
     T1_assert(buf_i < T1_BUFS_CAP && ags->bufs[buf_i] != NULL);
     
-    // a piece at a time, T1_GPU_STAGING_MAX_SIZE at most (see there)
     const u8 * from = (const u8 *)data;
     u64 done = 0;
     while (done < size) {
@@ -1951,8 +1828,7 @@ void T1_os_gpu_buf_write(
         const u64 piece =
             left < T1_GPU_STAGING_MAX_SIZE ? left : T1_GPU_STAGING_MAX_SIZE;
         
-        // Too many waiting: apply them now, in a command buffer of their
-        // own. It's committed first, so it still runs before the next frame.
+        // committed first, so it still runs before the next frame
         if (ags->buf_writes_size >= T1_GPU_BUF_WRITES_CAP) {
             void * combuf = (void *)T1_objc_msg(
                 ags->command_queue,
@@ -1965,8 +1841,6 @@ void T1_os_gpu_buf_write(
         u8 full = 0;
         void * staging = T1_gpu_staging_alloc(piece, &staging_offset, &full);
         if (full) {
-            // the staging is full: the writes so far go now, the same way
-            // (and the staging waits for them, then it's empty)
             void * combuf = (void *)T1_objc_msg(
                 ags->command_queue,
                 ags->sel_command_buffer);
@@ -1992,11 +1866,6 @@ void T1_os_gpu_buf_write(
     }
 }
 
-/*
-A texture slice's pixels (in its array's format) for the next frame's first blit,
-like T1_os_gpu_buf_write(): copied into staging now, no waiting. 0 if it
-doesn't fit the staging (T1_GPU_STAGING_MAX_SIZE): the caller sends it now
-*/
 static u8 T1_gpu_queue_tex_write(
     const s32 tex_array_i,
     const s32 tex_slice_i,
@@ -2010,7 +1879,6 @@ static u8 T1_gpu_queue_tex_write(
     const u64 size = T1_tex_format_bytes(format, w, h);
     if (size == 0 || size > T1_GPU_STAGING_MAX_SIZE) { return 0; }
     
-    // (too many waiting, or the staging full: those go first, as above)
     if (ags->buf_writes_size >= T1_GPU_BUF_WRITES_CAP) {
         void * combuf = (void *)T1_objc_msg(
             ags->command_queue,
@@ -2054,7 +1922,6 @@ static u8 T1_gpu_queue_tex_write(
     return 1;
 }
 
-// A free read slot with a staging buffer of size, or T1_BUF_READ_NONE
 static u32 T1_gpu_new_read(u64 size) {
     u32 read_i = 0;
     while (
@@ -2110,7 +1977,6 @@ u32 T1_os_gpu_tex_read_start(u32 tex, u32 x, u32 y, u32 w, u32 h) {
     return read_i;
 }
 
-// Copies the queued reads' bytes to their staging, after the frame's passes
 static void T1_gpu_encode_buf_reads(void * combuf) {
     void * blit = NULL;
     
@@ -2123,7 +1989,6 @@ static void T1_gpu_encode_buf_reads(void * combuf) {
                 combuf, ags->sel_blit_command_encoder);
         }
         
-        // a deleted buffer or texture: staging stays zeroed
         if (r->buf_i == T1_BUFS_CAP) {
             void * array = ags->metal_textures[T1_TEX_ARRAY_I(r->tex)];
             if (array != NULL) {
@@ -2194,8 +2059,7 @@ u8 T1_os_gpu_buf_read_finish(u32 read_i, void * recip) {
 void T1_os_gpu_buf_delete(u32 buf_i) {
     if (!ags || buf_i >= T1_BUFS_CAP) { return; }
     
-    // Its waiting writes go too, the slot may get a new buffer before
-    // they'd run
+    // its waiting writes go too: the slot may get a new buffer before they'd run
     u32 kept = 0;
     for (u32 i = 0; i < ags->buf_writes_size; i++) {
         if (ags->buf_writes[i].buf_i == buf_i) {
@@ -2211,11 +2075,6 @@ void T1_os_gpu_buf_delete(u32 buf_i) {
     T1_gpu_release(&ags->bufs[buf_i]);
 }
 
-/*
-Binds the frame's T1GPUFrameConsts, the pass's "params[k]" and its
-"buf[k]"s, set_buffer and set_bytes being the encoder's
-set...Buffer:offset:atIndex: and set...Bytes:length:atIndex:
-*/
 static void T1_gpu_bind_pass_buffers(
     void * enc,
     void * set_buffer,
@@ -2294,32 +2153,10 @@ static void T1_gpu_encode_clear_pass(
     if (owned) { T1_gpu_release(&tex); }
 }
 
-/*
-SHARED ENCODERS. Apple's GPUs draw an encoder's targets in on-chip tiles:
-each render encoder loads its targets from memory when it starts (or
-clears them, or neither) and stores them when it ends, a full picture's
-traffic each way, for every encoder. The client's pass list stays exactly
-as it was made; T1 runs it in fewer encoders, with the same pictures:
-- a clear pass becomes the load action ("clear") of its texture in the
-  encoder of the next pass that draws into it, when no pass in between
-  mentions the texture: any of its u32 values. T1 can't tell which params
-  are textures, so a param that only happens to be the same number keeps
-  the clear a pass of its own (a lost saving, never a wrong picture)
-- consecutive draw passes share one encoder when they have the same
-  targets (color(k) and depth_tex) and none of them reads one (mentions
-  it other than as its target). Full screen on an M4 that was no faster
-  than an encoder each (letting passes with fewer targets join too, those
-  left as they were, was slower: every pass then carried every target),
-  but it's what a frame of passes is to these GPUs, and on others (tiled
-  mobile GPUs) the saved stores and loads may count
-Folding the clears saved 5% of the GPU's frame there. Other GPU APIs have
-the same choice per target (Vulkan's loadOp/storeOp, render passes) or
-none (D3D11: a clear is a command, passes cost no traffic), so this lives
-in each backend, not in T1's API.
-*/
+// Folding clear passes into load actions saved 5% of the GPU's frame on an M4.
+// Sharing encoders was no faster there, and letting passes with fewer targets join was slower.
 #define T1_GPU_U32S_SIZE (sizeof(T1PassU32s) / sizeof(u32))
 
-// any of pass's u32 values is tex
 static b8 T1_gpu_pass_mentions(const T1Pass * pass, const u32 tex) {
     const u32 * v = (const u32 *)&pass->u32s;
     b8 found = 0;
@@ -2327,7 +2164,6 @@ static b8 T1_gpu_pass_mentions(const T1Pass * pass, const u32 tex) {
     return found;
 }
 
-// pass mentions tex other than as its own target
 static b8 T1_gpu_pass_reads(const T1Pass * pass, const u32 tex) {
     T1Pass others = *pass;
     for (u32 k = 0; k < T1_PASS_COLOR_TEXS_CAP; k++) {
@@ -2344,10 +2180,6 @@ static b8 T1_gpu_pass_draws(const T1Pass * pass) {
         T1_pipeline_id_to_i(pass->pipeline) >= 0;
 }
 
-/*
-For each clear pass, the draw pass whose encoder clears its texture
-instead, or -1 (encoded as a pass of its own)
-*/
 static void T1_gpu_plan_clears(s16 * fold_into) {
     for (u32 i = 0; i < T1_passes_size; i++) {
         fold_into[i] = -1;
@@ -2360,7 +2192,6 @@ static void T1_gpu_plan_clears(s16 * fold_into) {
             if (next->u32s.off || !T1_gpu_pass_mentions(next, tex)) {
                 continue;
             }
-            // the first pass to mention it: it must draw into it
             b8 targets_it = 0;
             for (u32 k = 0; k < T1_PASS_COLOR_TEXS_CAP; k++) {
                 targets_it |= next->u32s.color_tex[k] == tex;
@@ -2376,11 +2207,6 @@ static void T1_gpu_plan_clears(s16 * fold_into) {
     }
 }
 
-/*
-The end (exclusive) of the encoder that starts at draw pass first: the
-passes after it that can share it (SHARED ENCODERS); its targets into
-colors and *depth_tex
-*/
 static u32 T1_gpu_plan_encoder(
     const u32 first,
     const s16 * fold_into,
@@ -2397,8 +2223,6 @@ static u32 T1_gpu_plan_encoder(
         const T1Pass * next = T1_passes + end;
         if (next->u32s.off) { continue; }
         if (next->kind == T1_PASS_CLEAR) {
-            // a clear another encoder makes doesn't stop this one, unless
-            // this one already draws into its texture (it comes between)
             if (fold_into[end] < 0) { break; }
             b8 attached = 0;
             for (u32 k = 0; k < T1_PASS_COLOR_TEXS_CAP; k++) {
@@ -2414,7 +2238,6 @@ static u32 T1_gpu_plan_encoder(
             fits &= next->u32s.color_tex[k] == colors[k];
         }
         if (!fits) { break; }
-        // it reads none of the targets
         b8 reads = 0;
         for (u32 k = 0; k < T1_PASS_COLOR_TEXS_CAP; k++) {
             if (colors[k] != T1_TEX_NONE) {
@@ -2429,7 +2252,6 @@ static u32 T1_gpu_plan_encoder(
     return end;
 }
 
-// The draw passes from first to end (exclusive) in one encoder
 static void T1_gpu_encode_draw_passes(
     const u32 first,
     const u32 end,
@@ -2438,7 +2260,6 @@ static void T1_gpu_encode_draw_passes(
     const s16 * fold_into,
     void * combuf)
 {
-    // the clears it makes: of the clear passes folded into its passes
     s32 clear_from[T1_PASS_COLOR_TEXS_CAP];
     b8 has_work = 0;
     for (u32 k = 0; k < T1_PASS_COLOR_TEXS_CAP; k++) { clear_from[k] = -1; }
@@ -2512,7 +2333,6 @@ static void T1_gpu_encode_draw_passes(
             T1MTLStoreActionStore);
     }
     
-    // the "depth_tex"'s depth buffer, cleared by its first pass of the frame
     void * depth = NULL;
     b8 clear_depth = 0;
     if (depth_tex != T1_TEX_NONE) {
@@ -2520,7 +2340,6 @@ static void T1_gpu_encode_draw_passes(
         u32 depth_h = T1_tex_get_height((T1Tex)depth_tex);
         depth = T1_gpu_tex_depth(depth_tex, depth_w, depth_h, &clear_depth);
         
-        // the targets must be its size
         for (u32 k = 0; k < T1_PASS_COLOR_TEXS_CAP; k++) {
             T1_assert(
                 targets[k] == NULL ||
@@ -2556,7 +2375,6 @@ static void T1_gpu_encode_draw_passes(
             (uintptr_t)depth);
     }
     
-    // nothing to draw into
     if (target_bits != 0) {
         void * enc = (void *)T1_objc_msg_1arg(
             combuf,
@@ -2629,7 +2447,6 @@ static void T1_gpu_encode_compute_pass(
     const T1Pass * pass,
     void * combuf)
 {
-    // a grid of threads, a texture to write, or both; or groups from a buffer
     b8 has_threads = pass->u32s.threads[0] > 0;
     const u32 groups_buf = pass->u32s.threads_buf;
     const b8 indirect = groups_buf != T1_BUF_NONE;
@@ -2672,7 +2489,6 @@ static void T1_gpu_encode_compute_pass(
         pass);
 
     if (indirect) {
-        // (the group's size as for a grid, by the kernel's position)
         const u32 dims = pass->u32s.threads_dims;
         ((dispatchGroupsIndirectFuncType)T1_objc_unsafe_get_raw_msg_send())(
             enc,
@@ -2687,7 +2503,6 @@ static void T1_gpu_encode_compute_pass(
         return;
     }
 
-    // "threads", else one thread per pixel of the texture written to
     T1MTLSize grid;
     if (has_threads) {
         grid = T1_mtlsize_make(
@@ -2700,7 +2515,6 @@ static void T1_gpu_encode_compute_pass(
             T1_objc_msg(out, ags->sel_height),
             1);
     }
-    // 256 threads per group, along the dimensions the grid uses
     T1MTLSize threadgroup =
         grid.height == 1 && grid.depth == 1 ?
             T1_mtlsize_make(256, 1, 1) :
@@ -2718,25 +2532,19 @@ static void T1_gpu_encode_compute_pass(
     if (owned) { T1_gpu_release(&out); }
 }
 
-/*
-Waits for the frame that last used this slot, T1_FRAMES_CAP frames ago:
-this limits the number of frames in flight.
-*/
 static void T1_gpu_wait_for_frame_slot(void) {
     void ** combuf = &ags->frame_combufs[ags->frame_i];
     if (*combuf == NULL) { return; }
     
     T1_objc_msg(*combuf, ags->sel_wait_until_completed);
-    // seconds, on the GPU's clock
-    const f64 start = T1_objc_msg_get_f64(*combuf, ags->sel_gpu_start_time);
-    const f64 end = T1_objc_msg_get_f64(*combuf, ags->sel_gpu_end_time);
-    if (end > start) {
-        ags->frame_gpu_us = (u64)((end - start) * 1000000.0);
+    const f64 start_s = T1_objc_msg_get_f64(*combuf, ags->sel_gpu_start_time);
+    const f64 end_s = T1_objc_msg_get_f64(*combuf, ags->sel_gpu_end_time);
+    if (end_s > start_s) {
+        ags->frame_gpu_us = (u64)((end_s - start_s) * 1000000.0);
     }
     T1_gpu_release(combuf);
 }
 
-// Doesn't touch the screen
 static b8 T1_gpu_render_frame(void) {
     void * combuf = (void *)T1_objc_msg(
         ags->command_queue,
@@ -2759,12 +2567,6 @@ static b8 T1_gpu_render_frame(void) {
     
     T1_gpu_encode_buf_writes(combuf);
     
-    /*
-    The client's passes, in the order they were made, in as few encoders
-    as give the same pictures (SHARED ENCODERS). Without shaders (e.g. an
-    app that only uploads its own pixels), only clear passes run, each on
-    its own
-    */
     s16 fold_into[T1_PASSES_CAP];
     if (ags->shaders_ready) {
         T1_gpu_plan_clears(fold_into);
@@ -2775,7 +2577,7 @@ static b8 T1_gpu_render_frame(void) {
     while (pass_i < T1_passes_size) {
         const T1Pass * pass = T1_passes + pass_i;
         if (
-            pass->u32s.off || // switched off this frame
+            pass->u32s.off ||
             (!ags->shaders_ready && pass->kind != T1_PASS_CLEAR))
         {
             pass_i++;
@@ -2828,12 +2630,7 @@ static b8 T1_gpu_render_frame(void) {
     return 1;
 }
 
-/*
-T1's own pipeline that draws a T1Tex into a drawable: Metal can't copy our
-RGBA textures into the layer's BGRA drawables. Plain MSL of its own,
-unrelated to the client's shaders, so it works without them. Built on first
-use, NULL if that failed.
-*/
+// Metal can't copy our RGBA textures into the layer's BGRA drawables
 static void * T1_gpu_present_pls(void) {
     if (ags->present_pls != NULL || ags->present_pls_failed) {
         return ags->present_pls;
@@ -2842,14 +2639,12 @@ static void * T1_gpu_present_pls(void) {
     
     static const char * source =
         "struct T1PresentVertex { float4 pos [[position]]; };\n"
-        // one triangle that covers the whole drawable
         "vertex T1PresentVertex T1_present_vertex(uint vid [[vertex_id]]) {\n"
         "    float2 xy = float2((vid << 1) & 2, vid & 2);\n"
         "    T1PresentVertex out;\n"
         "    out.pos = float4(xy * 2.0f - 1.0f, 0.0f, 1.0f);\n"
         "    return out;\n"
         "}\n"
-        // the drawable is the texture's size, so pixels map 1:1
         "fragment float4 T1_present_fragment(\n"
         "    T1PresentVertex in [[stage_in]],\n"
         "    texture2d<float> tex [[texture(0)]])\n"
@@ -2901,15 +2696,8 @@ static void * T1_gpu_present_pls(void) {
     return ags->present_pls;
 }
 
-/*
-Draws tex into the layer's next drawable and presents it. The drawables are
-tex's size, the layer scales them into the window. Grabs the drawable only
-now, so we hold it as briefly as possible. The draw is queued after the
-frame's command buffer, so it sees the finished frame. nextDrawable blocks
-while all of the layer's drawables are in use, which is what paces the main
-loop to the display's refresh rate.
-Returns false if nothing was presented.
-*/
+// nextDrawable blocks while all the layer's drawables are in use: that paces
+// the main loop to the display. Grab it as late as possible.
 b8 T1_gpu_present_tex(void * metal_layer, const u32 tex) {
     if (metal_layer == NULL || !ags || !ags->metal_active) {
         return 0;
@@ -2933,7 +2721,7 @@ b8 T1_gpu_present_tex(void * metal_layer, const u32 tex) {
         ags->layer_drawable_h = h;
     }
     
-    // Can be nil, e.g. after a 1 second timeout while the window is hidden
+    // nil after a 1 second timeout while the window is hidden
     void * drawable = (void *)T1_objc_msg(
         metal_layer,
         ags->sel_next_drawable);
@@ -2968,7 +2756,6 @@ b8 T1_gpu_present_tex(void * metal_layer, const u32 tex) {
         color_attachment_0,
         ags->sel_set_texture,
         (uintptr_t)drawable_tex);
-    // every pixel gets drawn
     T1_objc_msg_1arg(
         color_attachment_0,
         ags->sel_set_load_action,
@@ -3080,7 +2867,6 @@ u64 T1_os_gpu_frame_us(void) {
 const char * T1_os_gpu_name(void) {
     static char name[T1_GPU_NAME_CAP];
     if (name[0] != '\0' || ags == NULL || ags->device == NULL) { return name; }
-    // the MTLDevice's name, an NSString (ASCII: NULL if it isn't)
     void * nsstring = (void *)T1_objc_msg(
         ags->device, T1_objc_reg_sel("name"));
     const char * ascii =
