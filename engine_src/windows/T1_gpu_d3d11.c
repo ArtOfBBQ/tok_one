@@ -176,7 +176,6 @@ typedef struct {
     u32 frame_i;
     u64 frames_encoded;
 
-    // the window
     T1DXGISwapChain * swap_chain;
     T1D3D11View * back_buffer_rtv;
     T1WinHandle swap_chain_hwnd;
@@ -2022,7 +2021,6 @@ static void T1_gpu_d3d11_encode_draw_pass(const T1Pass * pass) {
         }
     }
 
-    // nothing to draw into
     if (rtvs_size == 0 && dsv == NULL) { return; }
 
     // targets first: binding them unbinds whatever reads them
@@ -2339,7 +2337,7 @@ u8 T1_os_gpu_render_frame(void) {
         }
         const b8 runs =
             (T1_os_gpu_shaders_ready() || pass->kind == T1_PASS_CLEAR) &&
-            !pass->u32s.off; // off: switched off this frame
+            !pass->u32s.off;
         if (runs) {
             switch (pass->kind) {
                 case T1_PASS_CLEAR:

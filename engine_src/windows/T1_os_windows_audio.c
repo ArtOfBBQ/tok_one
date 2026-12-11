@@ -229,7 +229,7 @@ static void T1_os_win_audio_close(void) {
     s->device_id[0] = 0;
 }
 
-// A device's id in recip, empty if it has none
+// empty if it has none
 static void T1_os_win_audio_device_id(T1MMDevice * device, T1WChar * recip) {
     T1OSWindowsAudioState * s = &T1_os_win_audio_s;
     recip[0] = 0;
@@ -466,7 +466,6 @@ void T1_os_audio_start_loop(void) {
 }
 
 #elif T1_AUDIO_ACTIVE == T1_INACTIVE
-// Pass
 #else
 #error "T1_AUDIO_ACTIVE undefined"
 #endif // T1_AUDIO_ACTIVE

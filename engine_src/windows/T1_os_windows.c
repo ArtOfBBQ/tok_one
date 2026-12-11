@@ -102,7 +102,6 @@ void T1_os_mutex_lock(u32 mutex_id) {
 
 void T1_os_mutex_unlock(u32 mutex_id) {
     T1_assert(mutex_id < T1_os_win_mutexes_size);
-    // only the thread that locked it may unlock it
     T1_assert(T1_os_win_mutex_owners[mutex_id] == GetCurrentThreadId());
     T1_os_win_mutex_owners[mutex_id] = 0;
     ReleaseSRWLockExclusive(&T1_os_win_mutexes[mutex_id]);
@@ -688,7 +687,6 @@ static u32 T1_WINAPI T1_os_win_thread_main(void * thread_start) {
 
     start.function_to_run(start.argument);
 
-    // the thread ends: its T1 thread id goes to the next thread
     T1_os_forget_raw_thread_id((u64)GetCurrentThreadId());
 
     return 0;
