@@ -7,40 +7,20 @@
 
 #if T1_AUDIO_ACTIVE == T1_ACTIVE
 
-/*
-Sound through WASAPI, the API under all of Windows' sound since Vista,
-loaded from ole32.dll at runtime and called through its COM vtables,
-declared here instead of including <audioclient.h>.
-
-We share the default output device with other apps: Windows' audio engine
-mixes us in, converting T1's 44.1 kHz 16-bit stereo to the device's format.
-It wakes our thread every period (usually 10 ms) to top up our buffer with
-the client's samples, like the 2 buffers macOS's audio queue asks us to fill.
-
-Everything COM happens on that thread: COM makes a thread choose how it
-works with COM objects, and we don't choose that for the app's main thread.
-*/
+// Everything COM happens on the audio thread: COM makes a thread choose how it
+// works with COM objects, and we don't choose that for the app's main thread.
 
 #define T1_WASAPI_SAMPLE_RATE 44100
-#define T1_WASAPI_FRAME_BYTES 4 // 2 channels of 16 bits
+#define T1_WASAPI_FRAME_BYTES 4
 
-// If the device is gone (e.g. unplugged), we try the new default this often
 #define T1_WASAPI_REOPEN_MS 500
-// and whether the default output changed (in Windows' settings) this often
 #define T1_WASAPI_DEFAULT_CHECK_MS 1000
-/*
-Our buffer, in 100 ns units: room for T1_AUDIO_PLATFORM_FRAMES (rounded
-up), what macOS's audio queue holds. Windows may give us more, we never
-fill more than that (see T1_os_win_audio_fill()), so both platforms play
-the same distance behind the client's fill. The engine wakes us every period (10 ms)
-to top it up, a late wake is heard only once it's about 24 ms late
-*/
+// filled no further than T1_AUDIO_PLATFORM_FRAMES: a late wake is heard only once
+// it's about 24 ms late
 #define T1_WASAPI_BUFFER_100NS \
     (((s64)T1_AUDIO_PLATFORM_FRAMES * 10000000 + \
         T1_WASAPI_SAMPLE_RATE - 1) / T1_WASAPI_SAMPLE_RATE)
-// a device's id, cut to this many characters (they're about 55)
 #define T1_WASAPI_DEVICE_ID_CAP 256
-// T1_os_audio_init() waits this long for the audio thread to open the device
 #define T1_WASAPI_OPEN_TIMEOUT_MS 3000
 
 #define T1COINIT_MULTITHREADED 0x0u
@@ -88,8 +68,6 @@ typedef struct T1MMDevice T1MMDevice;
 typedef struct T1AudioClient T1AudioClient;
 typedef struct T1AudioRenderClient T1AudioRenderClient;
 
-// The vtables, each up to the last method we call
-
 typedef struct {
     void * QueryInterface;
     void * AddRef;
@@ -133,7 +111,7 @@ typedef struct {
         T1AudioClient *,
         s32 share_mode,
         u32 stream_flags,
-        s64 buffer_duration, // in 100 ns units
+        s64 buffer_duration_100ns,
         s64 periodicity,
         const T1WaveFormatEx * format,
         const T1WinGUID * session);
@@ -196,11 +174,11 @@ typedef struct {
     T1MMDevice * device;
     T1AudioClient * client;
     T1AudioRenderClient * render;
-    T1WinHandle wake; // the audio engine sets it when it wants samples
-    T1WinHandle opened; // the audio thread tried to open the device
-    T1WinHandle start; // T1_os_audio_start_loop() was called
+    T1WinHandle wake;
+    T1WinHandle opened;
+    T1WinHandle start;
     u32 buffer_frames;
-    T1WChar device_id[T1_WASAPI_DEVICE_ID_CAP]; // the open device's
+    T1WChar device_id[T1_WASAPI_DEVICE_ID_CAP];
     u64 default_checked_ms;
     b8 good;
 } T1OSWindowsAudioState;
@@ -229,7 +207,6 @@ static void T1_os_win_audio_close(void) {
     s->device_id[0] = 0;
 }
 
-// empty if it has none
 static void T1_os_win_audio_device_id(T1MMDevice * device, T1WChar * recip) {
     T1OSWindowsAudioState * s = &T1_os_win_audio_s;
     recip[0] = 0;
@@ -244,11 +221,8 @@ static void T1_os_win_audio_device_id(T1MMDevice * device, T1WChar * recip) {
     s->CoTaskMemFree(id);
 }
 
-/*
-Whether Windows' default output is another device than ours now (the
-user picked another one), which isn't an error of our stream: it keeps
-playing on the old device as long as that's there
-*/
+// another default output isn't an error of our stream: it keeps playing on
+// the old device as long as that's there
 static b8 T1_os_win_audio_default_changed(void) {
     T1OSWindowsAudioState * s = &T1_os_win_audio_s;
     T1MMDevice * device = NULL;
@@ -270,12 +244,8 @@ static b8 T1_os_win_audio_default_changed(void) {
     return 0;
 }
 
-/*
-Hands the audio engine the client's samples (T1_audio_fill_platform()) up
-to T1_AUDIO_PLATFORM_FRAMES ahead, the
-part it hasn't played yet ("padding") stays. Not all the room in our
-buffer: Windows may have made it bigger than we asked
-*/
+// up to T1_AUDIO_PLATFORM_FRAMES ahead, not all the room: Windows may have made
+// the buffer bigger than we asked
 static s32 T1_os_win_audio_fill(void) {
     T1OSWindowsAudioState * s = &T1_os_win_audio_s;
 
@@ -297,10 +267,6 @@ static s32 T1_os_win_audio_fill(void) {
     return s->render->vtbl->ReleaseBuffer(s->render, frames, 0);
 }
 
-/*
-Opens the default output device for T1's format, with our buffer full,
-ready to Start()
-*/
 static b8 T1_os_win_audio_open(void) {
     T1OSWindowsAudioState * s = &T1_os_win_audio_s;
 
@@ -375,10 +341,6 @@ static void * T1_os_win_audio_thread(void * unused) {
 
     WaitForSingleObject(s->start, T1INFINITE);
 
-    /*
-    Windows' scheduler for audio threads (MMCSS) runs us right away when
-    the engine wakes us. Without it, the highest priority comes close
-    */
     u32 task_index = 0;
     if (
         s->AvSetMmThreadCharacteristicsW == NULL ||
@@ -389,22 +351,17 @@ static void * T1_os_win_audio_thread(void * unused) {
 
     s->client->vtbl->Start(s->client);
 
-    // until the process ends
     while (1) {
         WaitForSingleObject(s->wake, T1_WASAPI_REOPEN_MS);
 
         if (s->client == NULL) {
-            // the device went away, the new default may be there now
             if (T1_os_win_audio_open()) {
                 s->client->vtbl->Start(s->client);
             }
             continue;
         }
 
-        /*
-        Any error ends the stream (e.g. headphones unplugged, the audio
-        service restarted): we open the default device again
-        */
+        // any error ends the stream (headphones unplugged, the audio service restarted)
         if (T1_os_win_audio_fill() < 0) {
             T1_os_win_audio_close();
             continue;
@@ -438,7 +395,6 @@ void T1_os_audio_init(u8 * good) {
     {
         return;
     }
-    // optional
     T1_os_win_audio_get_fn(
         &s->AvSetMmThreadCharacteristicsW,
         LoadLibraryW(L"avrt.dll"),

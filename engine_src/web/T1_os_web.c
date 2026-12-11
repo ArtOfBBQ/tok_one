@@ -1,38 +1,7 @@
-/*
-The browser's platform layer: T1 compiled to WebAssembly (wasm32), in a web
-page. The page is T1_web.html (this folder), which loads the app's .wasm
-and gives it what a browser has: the window is a canvas that
-fills the page, input comes from DOM events, the GPU is WebGPU (see
-T1_gpu_webgpu.c), files are the page's (see FILES below).
-
-The C side calls JavaScript through imports (T1_WEB_IMPORT, module "t1"),
-all of them in T1_web.html. Imports take numbers only: strings and arrays go
-as a pointer and a size into the wasm memory, which JS reads and writes.
-
-THE LOOP: a browser runs nothing of the page while JS or wasm runs, so the
-client's blocking loop (while (T1_frame_update())) can't wait the way it
-does elsewhere. T1_os_window_pump_events() calls t1.wait(), an async JS
-function: the browser's JavaScript Promise Integration (JSPI) suspends the
-whole wasm call stack there and resumes it when the wait is over (the
-display's next frame, or a timeout). Meanwhile the page handles its events,
-which JS queues; after the wait, T1 takes them one by one (t1.next_event()),
-like Windows' message pump.
-
-The app is built for wasm's threads (wasm32-wasip1-threads): its memory is
-a shared one that JS makes, so that other threads (the audio's, see AUDIO)
-can run its code on the same memory. The page must be cross-origin isolated
-for that (tools/serve.c sends the headers).
-
-Threads are the C library's (pthreads, wasi-libc): each is a Web Worker
-running another instance of the app on the same memory (t1_thread_js in
-T1_web.html).
-They can't call what only the page has (the GPU, the window, files, fonts):
-the page says so if they try. The browser lets the page's own
-thread (the main thread) never block, so a mutex it finds held spins until
-it's free, other threads sleep (see MUTEXES). The C library's own locks
-(malloc's) don't know that: a thread holding malloc's lock while the main
-thread wants it would crash the main thread. (TODO, if that ever shows)
-*/
+// Threads need a shared memory: the page must be cross-origin isolated.
+// The main thread may not block: a held mutex spins there. wasi-libc's malloc lock
+// doesn't know: a thread holding it while main wants it would crash the main
+// thread. (TODO, if that ever shows)
 
 #include "T1_os.h"
 
@@ -81,7 +50,7 @@ T1_WEB_IMPORT(gamepad) s32 T1_web_gamepad(void * state);
 #error
 #endif
 
-// what T1_web_next_event() fills in, see T1_WEB_EVENT_*
+// Must match T1_web.html's events
 typedef struct {
     s32 kind;
     s32 key;
@@ -91,11 +60,11 @@ typedef struct {
 
 #define T1_WEB_EVENT_KEYDOWN    1
 #define T1_WEB_EVENT_KEYUP      2
-#define T1_WEB_EVENT_MOUSEMOVE  3 // x, y: points from the bottom left
-#define T1_WEB_EVENT_WHEEL      4 // y: notches, up positive
-#define T1_WEB_EVENT_RESIZE     5 // x, y: the canvas's size in points
-#define T1_WEB_EVENT_BLUR       6 // the page lost the keyboard
-#define T1_WEB_EVENT_FULLSCREEN 7 // key: 1 in, 0 out
+#define T1_WEB_EVENT_MOUSEMOVE  3
+#define T1_WEB_EVENT_WHEEL      4
+#define T1_WEB_EVENT_RESIZE     5
+#define T1_WEB_EVENT_BLUR       6
+#define T1_WEB_EVENT_FULLSCREEN 7
 
 #include <pthread.h>
 
@@ -110,23 +79,14 @@ static u32 T1_os_web_strlen(const char * text) {
     return text == NULL ? 0 : (u32)T1_std_strlen(text);
 }
 
-/*
-TIME AND ERRORS
-*/
-
 u64 T1_os_get_current_time_us(void) {
-    // performance.now(): since the page opened, microseconds or coarser
+    // performance.now() may be coarser than microseconds
     return (u64)T1_web_time_us();
 }
 
 void T1_os_write_error(const char * text) {
-    // JS collects it until a newline, then it goes to the console
     T1_web_write_error(text, T1_os_web_strlen(text));
 }
-
-/*
-THE MACHINE
-*/
 
 u32 T1_os_get_page_size(void) {
     // WebAssembly's memory grows in pages of 64 KB
@@ -139,25 +99,16 @@ u32 T1_os_get_cpu_logical_core_count(void) {
 }
 
 void T1_os_close_app(void) {
-    // T1_frame_update() then returns 0, and the client's loop ends
     T1_os_web_s.quit_requested = 1;
 }
 
 f32 T1_os_get_screen_backing_scale_factor(void) {
-    // window.devicePixelRatio: pixels per CSS pixel, T1's points
     f32 scale = (f32)T1_web_scale();
     return scale > 0.0f ? scale : 1.0f;
 }
 
-/*
-THREADS
-*/
-
-// 1 on the threads T1_os_start_thread() made, 0 on the main thread
 static _Thread_local u8 T1_os_web_on_worker = 0;
 
-// What a new thread runs: its own copy, so threads started at the same time
-// can't overwrite each other's (the thread frees it)
 typedef struct {
     void *(* function_to_run)(void *);
     void * argument;
@@ -193,25 +144,17 @@ void T1_os_start_thread(
     if (result != 0) {
         T1_crash("T1_os_start_thread(): the browser started no thread");
     }
-    // nobody joins our threads: their resources go when they end
     pthread_detach(thread);
 }
 
 u64 T1_os_get_T1_thread_id(char ** const fatal_error) {
     if (*fatal_error != 0) { return 0; }
-    // (a pthread_t is a pointer here, never 0)
+    // A pthread_t is a pointer here, never 0
     return T1_os_raw_thread_id_to_T1_thread_id(
         (u64)(uintptr_t)pthread_self(),
         fatal_error);
 }
 
-/*
-MUTEXES: a word each, 0 free and 1 held, taken by an atomic compare and
-swap. A thread that finds it held sleeps on it (wasm's atomic wait) until
-the unlock wakes it; the main thread may not sleep, it tries again until
-it's free. With asserts, each one's owner (a pthread_t, 0 for none) catches
-locking it twice on a thread and unlocking it from another
-*/
 static u32 T1_os_web_mutexes[T1_MUTEXES_CAP];
 static uintptr_t T1_os_web_mutex_owners[T1_MUTEXES_CAP];
 static u32 T1_os_web_mutexes_size = 0;
@@ -236,7 +179,6 @@ static b8 T1_os_web_mutex_take(u32 mutex_id) {
 
 u8 T1_os_mutex_trylock(u32 mutex_id) {
     T1_assert(mutex_id < T1_os_web_mutexes_size);
-    // like pthread_mutex_trylock(): 0 if it's held, by us too
     if (!T1_os_web_mutex_take(mutex_id)) { return 0; }
     T1_os_web_mutex_owners[mutex_id] = (uintptr_t)pthread_self();
     return 1;
@@ -244,11 +186,9 @@ u8 T1_os_mutex_trylock(u32 mutex_id) {
 
 void T1_os_mutex_lock(u32 mutex_id) {
     T1_assert(mutex_id < T1_os_web_mutexes_size);
-    // this thread holds it already: it would wait for itself forever
     T1_assert(T1_os_web_mutex_owners[mutex_id] != (uintptr_t)pthread_self());
     while (!T1_os_web_mutex_take(mutex_id)) {
         if (T1_os_web_on_worker) {
-            // sleeps while it's still 1 (no timeout)
             __builtin_wasm_memory_atomic_wait32(
                 (int *)&T1_os_web_mutexes[mutex_id], 1, -1);
         }
@@ -263,14 +203,6 @@ void T1_os_mutex_unlock(u32 mutex_id) {
     __atomic_store_n(&T1_os_web_mutexes[mutex_id], 0, __ATOMIC_RELEASE);
     __builtin_wasm_memory_atomic_notify((int *)&T1_os_web_mutexes[mutex_id], 1);
 }
-
-/*
-FILES: the page has no file system, T1_web.html keeps one in memory. Paths
-start with "/res" (the app's resources: the files next to the page on its
-server, fetched the first time they're asked for, read-only) or
-"/writables" (kept in the browser's storage for this page, IndexedDB:
-written there as they change, read back before main() runs)
-*/
 
 void T1_os_get_dir_separator(char * recipient) {
     recipient[0] = '/';
@@ -330,7 +262,6 @@ void T1_os_copy_file(
 }
 
 b8 T1_os_mkdir_if_not_exist(const char * dirname) {
-    // folders are only parts of paths here, they always exist
     (void)dirname;
     return 1;
 }
@@ -340,7 +271,6 @@ void T1_os_get_filenames_in(
     char * filenames,
     const u32 filenames_cap)
 {
-    // names one after the other, each 0-terminated, like the other OSes
     T1_web_file_list(
         directory,
         T1_os_web_strlen(directory),
@@ -359,7 +289,6 @@ void T1_os_read_file(
     *recip_size = 0;
     if (recip_cap == 0) { return; }
 
-    // like macOS and Windows: up to recip_cap bytes, with a 0 after them
     f64 read = T1_web_file_read(
         filepath,
         T1_os_web_strlen(filepath),
@@ -373,10 +302,6 @@ void T1_os_read_file(
     *recip_size = (u32)read;
     recip[*recip_size] = '\0';
 }
-
-/*
-THE WINDOW: the page's canvas, the whole page
-*/
 
 static void T1_os_web_release_keys(void) {
     for (u32 key = 0; key <= T1_IO_MOUSE_OTHERCLICK4; key++) {
@@ -444,7 +369,6 @@ void T1_os_window_open(char ** const fatal_error) {
         return;
     }
 
-    // the page's title, then the canvas's size comes as a resize event
     T1_web_window_open(T1_APP_NAME, T1_os_web_strlen(T1_APP_NAME));
     T1_os_web_s.window_opened = 1;
     T1_global_update_window_pos(0.0f, 0.0f);
@@ -453,11 +377,7 @@ void T1_os_window_open(char ** const fatal_error) {
     while (T1_web_next_event(&e)) { T1_os_web_handle_event(&e); }
 }
 
-/*
-A page can go fullscreen only right after the user pressed a key or clicked
-(the browser's rule): asked at another time, T1_web.html goes fullscreen at
-the next key press or click instead
-*/
+// Browsers allow fullscreen only right after a key press or click
 void T1_os_toggle_fullscreen(void) {
     T1_web_toggle_fullscreen();
 }
@@ -467,7 +387,6 @@ void T1_os_enter_fullscreen(void) {
 }
 
 void T1_os_window_pump_events(const u64 max_wait_us) {
-    // suspends the app (see THE LOOP at the top), then takes the events
     T1_web_wait((f64)max_wait_us);
 
     T1WebEvent e;
@@ -475,26 +394,18 @@ void T1_os_window_pump_events(const u64 max_wait_us) {
 }
 
 u8 T1_os_window_close_requested(void) {
-    // a closed tab ends everything at once, only the app asks to close
+    // A closed tab ends everything at once: only the app asks to close
     return T1_os_web_s.quit_requested;
 }
 
 u8 T1_os_window_visible(void) {
-    // the tab isn't in the background or minimized
     return T1_web_visible() != 0;
 }
 
-/*
-GAMEPADS: the browser's Gamepad API, the first pad with the "standard"
-layout (an Xbox controller's: A B X Y, bumpers, triggers, back, start,
-sticks, the d-pad, home)
-*/
-
 #if T1_GAMEPAD_ACTIVE == T1_ACTIVE
-// what T1_web_gamepad() fills in
 typedef struct {
-    u32 buttons_down; // bit b: button b of the standard layout
-    f32 axes[4]; // left x, left y, right x, right y: down is positive
+    u32 buttons_down;
+    f32 axes[4];
 } T1WebGamepad;
 
 // XInput's dead zone (7849 of 32767), like on Windows
@@ -511,7 +422,6 @@ static f32 T1_os_web_thumb_axis(f32 value) {
 }
 
 void T1_os_poll_gamepad_events(void) {
-    // the standard layout's buttons, in its order
     static const T1IOKey keys[17] = {
         T1_IO_GAMEPAD_A,
         T1_IO_GAMEPAD_B,
@@ -521,8 +431,8 @@ void T1_os_poll_gamepad_events(void) {
         T1_IO_GAMEPAD_RSHOULDER,
         T1_IO_GAMEPAD_LTRIGGER,
         T1_IO_GAMEPAD_RTRIGGER,
-        T1_IO_GAMEPAD_OPTIONS, // back, select, share
-        T1_IO_GAMEPAD_MENU, // start
+        T1_IO_GAMEPAD_OPTIONS,
+        T1_IO_GAMEPAD_MENU,
         T1_IO_GAMEPAD_LTHUMBSTICKBTN,
         T1_IO_GAMEPAD_RTHUMBSTICKBTN,
         T1_IO_GAMEPAD_DPAD_UP,
@@ -532,7 +442,6 @@ void T1_os_poll_gamepad_events(void) {
         T1_IO_GAMEPAD_HOME,
     };
 
-    // no pad: every button up, like a pad that disconnected on Windows
     T1WebGamepad pad;
     T1_std_memset(&pad, 0, sizeof(T1WebGamepad));
     T1_web_gamepad(&pad);
@@ -545,7 +454,7 @@ void T1_os_poll_gamepad_events(void) {
         }
     }
 
-    // T1's y is up, like macOS's GameController
+    // The Gamepad API's y is down, T1's up (like macOS's GameController)
     T1_io_register_key_move_to_pos(
         T1_IO_GAMEPAD_LTHUMBSTICK,
         T1_os_web_thumb_axis(pad.axes[0]),
@@ -559,12 +468,6 @@ void T1_os_poll_gamepad_events(void) {
 #else
 #error
 #endif
-
-/*
-FONTS: the browser draws the glyph (a 2D canvas's fillText), with its own
-fallback through every font it has. T1_web.html sizes the font so that its
-ascent plus descent is size
-*/
 
 void T1_os_font_set_language(const char * code) {
     T1_web_font_set_language(code, T1_os_web_strlen(code));
@@ -582,12 +485,10 @@ void T1_os_font_glyph(
     f32 * advance,
     u8 * good)
 {
-    // w, h (as u32s), left, top, advance
     union { u32 u; f32 f; } measures[5];
     T1_std_memset(measures, 0, sizeof(measures));
     s32 result = T1_web_font_glyph(
         codepoint, size, alpha, alpha != NULL ? alpha_cap : 0, measures);
-    // 0: no glyph, 1: measured (alpha too small or NULL), 2: drawn
     if (result == 0) { return; }
     *w = measures[0].u;
     *h = measures[1].u;
@@ -597,33 +498,22 @@ void T1_os_font_glyph(
     *good = alpha == NULL || result == 2 || *w == 0 || *h == 0;
 }
 
-/*
-AUDIO: like on Windows, T1's audio thread (an ordinary T1 thread) keeps a
-ring of samples topped up with the client's fill, T1_AUDIO_PLATFORM_FRAMES
-ahead of what's heard. The browser's audio thread (an AudioWorklet in
-T1_web.html, which runs no wasm) takes 128 frames at a time from the ring
-and wakes the audio thread after each (an atomic notify on read_frames).
-The AudioContext runs at T1_AUDIO_RATE (the browser converts to the
-device's); browsers keep it silent until the user's first key press or
-click
-*/
+// The AudioWorklet runs no wasm: it takes 128 frames at a time from the ring.
+// Browsers keep audio silent until the user's first key press or click
 
 #if T1_AUDIO_ACTIVE == T1_ACTIVE
 #include "T1_audio.h"
 
-// sets the AudioWorklet up (suspends, like t1.wait()): 1 if it's there
 T1_WEB_IMPORT(audio_init) s32 T1_web_audio_init(
     s16 * ring, u32 ring_frames, u32 * read_frames, u32 * written_frames);
 
-// a power of 2, room for what's kept ahead and a block the worklet takes
+// A power of 2, room for what's kept ahead and a block the worklet takes
 #define T1_WEB_AUDIO_RING_FRAMES 4096
-// what the audio thread fills at a time, at most
 #define T1_WEB_AUDIO_CHUNK_FRAMES 256
 
 typedef struct {
     s16 ring[T1_WEB_AUDIO_RING_FRAMES * 2];
     s16 chunk[T1_WEB_AUDIO_CHUNK_FRAMES * 2];
-    // frames since the start, the worklet's and the audio thread's
     u32 read_frames;
     u32 written_frames;
 } T1WebAudio;
@@ -638,7 +528,7 @@ static void * T1_os_web_audio_thread(void * argument) {
         const u32 written = a->written_frames;
         const u32 ahead = written - read;
         if (ahead >= T1_AUDIO_PLATFORM_FRAMES) {
-            // until the worklet took some (or 10 ms, in case it stopped)
+            // 10 ms at most, in case the worklet stopped
             __builtin_wasm_memory_atomic_wait32(
                 (int *)&a->read_frames, (int)read, 10000000);
             continue;

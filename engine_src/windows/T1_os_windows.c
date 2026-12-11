@@ -10,18 +10,8 @@
 #include "T1_win32.h"
 #include "T1_gpu_d3d11.h"
 
-/*
-The Win32 platform layer. Only kernel32 is linked, everything else is
-loaded at runtime (see T1_win32.h), and the optional parts (DPI awareness,
-timer resolution, vsync, gamepads) may be missing.
-
-Strings are UTF-8 everywhere in T1, they're converted to UTF-16 for Windows'
-W functions so paths with e.g. Japanese user names work.
-
-T1's screen space is macOS's (see T1_global.h): points, (0, 0) at the
-bottom left of the main screen. Windows uses pixels from the top left, so
-positions and sizes are converted on the way in and out.
-*/
+// Only kernel32 is linked: everything else is loaded at runtime, and the
+// optional parts (DPI awareness, timer resolution, vsync, gamepads) may be missing.
 
 #define T1_OS_WIN_PATH_CAP 512 // MAX_PATH is 260, small enough for no stack probes
 
@@ -39,12 +29,10 @@ positions and sizes are converted on the way in and out.
 #define T1_XINPUT_B              0x2000
 #define T1_XINPUT_X              0x4000
 #define T1_XINPUT_Y              0x8000
-// XINPUT_GAMEPAD_TRIGGER_THRESHOLD and _LEFT_THUMB_DEADZONE
 #define T1_XINPUT_TRIGGER_THRESHOLD 30
 #define T1_XINPUT_THUMB_DEADZONE 7849
 #define T1_XINPUT_USERS_CAP 4
-// Asking for a gamepad that isn't there is slow, so we only look for one
-// this often
+// asking XInput for a gamepad that isn't there is slow
 #define T1_XINPUT_RESCAN_US 2000000
 
 T1Win32 * T1_win32 = NULL;
@@ -52,25 +40,18 @@ T1Win32 * T1_win32 = NULL;
 typedef struct {
     T1WinHandle hwnd;
     T1WinHandle hinstance;
-    // the window's placement before fullscreen, to go back to
     T1WinWindowPlacement pre_fullscreen_placement;
     u64 xinput_next_scan_us;
-    f32 scale; // pixels per point, read once at startup like on macOS
-    s32 xinput_user; // the connected gamepad, -1 for none
+    f32 scale;
+    s32 xinput_user;
     b8 quit_requested;
     b8 is_fullscreen;
 } T1OSWindowsState;
 
 static T1OSWindowsState * T1_os_win_s = NULL;
 
-/*
-T1_os_init_mutex_and_return_id()'s: slim reader/writer locks, used only
-exclusively. In static memory, T1_os_init() makes the first one before
-T1_os_windows_init(). Unlike pthreads, they don't check how they're used:
-locking one twice on a thread deadlocks without a word, unlocking it from
-another thread is undefined. With asserts, each one's owner (a thread id,
-0 for none) catches both
-*/
+// T1_os_init() makes the first one before T1_os_windows_init(). SRW locks don't
+// check their use: locking twice on a thread deadlocks silently
 static T1WinSRWLock T1_os_win_mutexes[T1_MUTEXES_CAP];
 static u32 T1_os_win_mutex_owners[T1_MUTEXES_CAP];
 static u32 T1_os_win_mutexes_size = 0;
@@ -85,7 +66,6 @@ u32 T1_os_init_mutex_and_return_id(void) {
 
 u8 T1_os_mutex_trylock(const u32 mutex_id) {
     T1_assert(mutex_id < T1_os_win_mutexes_size);
-    // like pthread_mutex_trylock(): 0 if it's held, by us too
     u8 locked =
         TryAcquireSRWLockExclusive(&T1_os_win_mutexes[mutex_id]) != 0;
     if (locked) { T1_os_win_mutex_owners[mutex_id] = GetCurrentThreadId(); }
@@ -94,7 +74,6 @@ u8 T1_os_mutex_trylock(const u32 mutex_id) {
 
 void T1_os_mutex_lock(u32 mutex_id) {
     T1_assert(mutex_id < T1_os_win_mutexes_size);
-    // this thread holds it already: it would wait for itself forever
     T1_assert(T1_os_win_mutex_owners[mutex_id] != GetCurrentThreadId());
     AcquireSRWLockExclusive(&T1_os_win_mutexes[mutex_id]);
     T1_os_win_mutex_owners[mutex_id] = GetCurrentThreadId();
@@ -107,10 +86,6 @@ void T1_os_mutex_unlock(u32 mutex_id) {
     ReleaseSRWLockExclusive(&T1_os_win_mutexes[mutex_id]);
 }
 
-/*
-Sets *fn to the function called name in dll, NULL if there's no such
-function (or dll)
-*/
 static void T1_win32_get_fn(
     void * fn,
     T1WinHandle dll,
@@ -118,7 +93,6 @@ static void T1_win32_get_fn(
 {
     T1WinFarProc found = dll != NULL ? GetProcAddress(dll, name) : NULL;
 
-    // Every function pointer has the same size, the caller's type is right
     T1_std_memcpy(fn, &found, sizeof(T1WinFarProc));
 }
 
@@ -275,12 +249,6 @@ void T1_os_windows_init(char ** const fatal_error) {
     T1_os_win_s->hinstance = GetModuleHandleW(NULL);
     T1_os_win_s->xinput_user = -1;
 
-    /*
-    System DPI aware: we size the window in real pixels for the DPI the
-    main screen had at startup. On a screen with another DPI, Windows scales
-    our pixels, like macOS does when the backing scale factor changes.
-    Before Windows 10, the older SetProcessDPIAware() does the same.
-    */
     if (T1_win32->SetProcessDpiAwarenessContext != NULL) {
         // DPI_AWARENESS_CONTEXT_SYSTEM_AWARE
         T1_win32->SetProcessDpiAwarenessContext((T1WinHandle)(intptr_t)-2);
@@ -302,7 +270,7 @@ void T1_os_windows_init(char ** const fatal_error) {
         (f32)dpi / 96.0f :
         1.0f;
 
-    // Sleeping and waiting for events in 1 ms steps instead of 15.6
+    // sleeping and waiting for events in 1 ms steps instead of 15.6
     if (T1_win32->timeBeginPeriod != NULL) {
         T1_win32->timeBeginPeriod(1);
     }
@@ -313,11 +281,7 @@ void T1_os_get_dir_separator(char * recipient) {
     recipient[1] = '\0';
 }
 
-/*
-QueryPerformanceFrequency() never changes while Windows runs, so it's read
-once, on the first call: this works before T1_os_windows_init() too, like
-macOS's
-*/
+// read on the first call: this works before T1_os_windows_init() too
 static s64 T1_os_win_perf_freq = 0;
 
 void T1_os_write_error(const char * text) {
@@ -337,7 +301,7 @@ u64 T1_os_get_current_time_us(void) {
     u64 freq = (u64)T1_os_win_perf_freq;
     u64 ticks = (u64)now;
 
-    // in 2 steps, ticks * 1000000 would overflow after a few days uptime
+    // in 2 steps: ticks * 1000000 would overflow after a few days uptime
     return (ticks / freq) * 1000000 + ((ticks % freq) * 1000000) / freq;
 }
 
@@ -405,7 +369,6 @@ void T1_os_read_file(
         return;
     }
 
-    // Like on macOS: up to recip_cap bytes, with a 0 after them
     u32 to_read = (u32)file_size;
     if (to_read > recip_cap) { to_read = (u32)recip_cap; }
 
@@ -430,7 +393,6 @@ void T1_os_read_file(
     }
     CloseHandle(file);
 
-    // like on macOS, a read that fails is an error, not a shorter file
     if (failed) {
         T1_fatal_error_new(
             fatal_error,
@@ -464,8 +426,8 @@ b8 T1_os_mkdir_if_not_exist(const char * dirname) {
     T1WChar wpath[T1_OS_WIN_PATH_CAP];
     T1_os_win_utf8_to_wide(dirname, wpath, T1_OS_WIN_PATH_CAP);
 
-    // A trailing separator (T1_writable_path("") gives one) is fine for
-    // CreateDirectoryW, but not for checking if it exists
+    // a trailing separator is fine for CreateDirectoryW, but not for checking if
+    // it exists
     u32 len = 0;
     while (wpath[len] != 0) { len++; }
     while (len > 3 && (wpath[len - 1] == L'\\' || wpath[len - 1] == L'/')) {
@@ -481,7 +443,6 @@ b8 T1_os_mkdir_if_not_exist(const char * dirname) {
         return 1;
     }
 
-    // Like macOS's withIntermediateDirectories: make the parents first
     for (u32 i = 3; i < len; i++) {
         if (wpath[i] == L'\\' || wpath[i] == L'/') {
             T1WChar separator = wpath[i];
@@ -517,7 +478,6 @@ void T1_os_copy_file(
     T1_os_win_utf8_to_wide(filepath_source, wsource, T1_OS_WIN_PATH_CAP);
     T1_os_win_utf8_to_wide(filepath_destination, wdest, T1_OS_WIN_PATH_CAP);
 
-    // Like macOS's copyItemAtPath: never overwrites
     CopyFileW(wsource, wdest, /* fail_if_exists: */ 1);
 }
 
@@ -533,15 +493,12 @@ void T1_os_write_file(
     T1_os_win_utf8_to_wide(filepath, wpath, T1_OS_WIN_PATH_CAP);
     if (wpath[0] == 0) { return; }
 
-    /*
-    Written to a file next to it, then moved over it: a crash or power cut
-    in the middle leaves the old file, never half of the new one
-    */
+    // via a file next to it: a crash midway leaves the old file, never half the new one
     T1WChar wtemp[T1_OS_WIN_PATH_CAP];
     u32 len = 0;
     while (wpath[len] != 0) { wtemp[len] = wpath[len]; len++; }
     static const T1WChar suffix[] = L".t1tmp";
-    u32 suffix_size = sizeof(suffix) / sizeof(suffix[0]); // with its 0
+    u32 suffix_size = sizeof(suffix) / sizeof(suffix[0]);
     if (len + suffix_size > T1_OS_WIN_PATH_CAP) { return; }
     for (u32 i = 0; i < suffix_size; i++) { wtemp[len + i] = suffix[i]; }
 
@@ -607,7 +564,6 @@ void T1_os_get_filenames_in(
 
     u32 i = 0;
     do {
-        // like on macOS, skips ".", ".." and hidden files
         if (found.file_name[0] == 0 || found.file_name[0] == L'.') {
             continue;
         }
@@ -627,10 +583,6 @@ void T1_os_get_filenames_in(
     FindClose(find);
 }
 
-/*
-The folder the .exe is in, which is what macOS gives an app that isn't in a
-bundle
-*/
 void T1_os_get_res_dir(char * recip, u32 recip_cap) {
     T1WChar wpath[T1_OS_WIN_PATH_CAP];
     u32 len = GetModuleFileNameW(NULL, wpath, T1_OS_WIN_PATH_CAP);
@@ -642,13 +594,12 @@ void T1_os_get_res_dir(char * recip, u32 recip_cap) {
     while (len > 0 && wpath[len - 1] != L'\\' && wpath[len - 1] != L'/') {
         len--;
     }
-    if (len > 0) { len--; } // the separator
+    if (len > 0) { len--; }
     wpath[len] = 0;
 
     T1_os_win_wide_to_utf8(wpath, recip, recip_cap);
 }
 
-// %APPDATA%\T1_APP_NAME, like macOS's Application Support/T1_APP_NAME
 void T1_os_get_writables_dir(char * recipient, const u32 recipient_size) {
     recipient[0] = '\0';
 
@@ -669,8 +620,8 @@ void T1_os_get_writables_dir(char * recipient, const u32 recipient_size) {
     T1_std_strcat_cap(recipient, recipient_size, T1_APP_NAME);
 }
 
-// What a new thread runs: its own copy, so threads started at the same time
-// can't overwrite each other's (the thread frees it)
+// each thread gets its own copy (and frees it): threads started at once can't
+// overwrite each other's
 typedef struct {
     void *(* function_to_run)(void *);
     void * argument;
@@ -738,7 +689,6 @@ u32 T1_os_get_page_size(void) {
 }
 
 void T1_os_close_app(void) {
-    // T1_frame_update() then returns 0, and the client's loop ends
     T1_os_win_s->quit_requested = 1;
 }
 
@@ -759,7 +709,6 @@ static void T1_os_win_update_gamepad_key(u8 is_pressed, T1IOKey key) {
     }
 }
 
-// -1 to 1, 0 inside the dead zone, like GameController gives us on macOS
 static f32 T1_os_win_thumb_axis(s16 value) {
     if (value > -T1_XINPUT_THUMB_DEADZONE && value < T1_XINPUT_THUMB_DEADZONE) {
         return 0.0f;
@@ -872,10 +821,6 @@ void T1_os_poll_gamepad_events(void) {
 #error
 #endif
 
-/*
-T1IOKeys of printable characters are their ASCII codes, so the keys whose
-character depends on the keyboard layout ask the layout
-*/
 static u32 T1_os_win_vk_to_T1_key(T1WParam vk) {
     if (vk >= 'A' && vk <= 'Z') { return (u32)vk; }
     if (vk >= '0' && vk <= '9') { return (u32)vk; }
@@ -916,7 +861,6 @@ static u32 T1_os_win_vk_to_T1_key(T1WParam vk) {
         default: break;
     }
 
-    // the unshifted character of the key in the current layout
     u32 c = T1_win32->MapVirtualKeyW((u32)vk, T1MAPVK_VK_TO_CHAR) &
         0x7FFFFFFF;
     if (
@@ -927,31 +871,23 @@ static u32 T1_os_win_vk_to_T1_key(T1WParam vk) {
     {
         return c;
     }
-    if (c == '\\') { return T1_IO_KEYBOARD_YENSIGN; } // ¥ on Japanese ones
+    if (c == '\\') { return T1_IO_KEYBOARD_YENSIGN; }
 
     return T1_IO_KEYBOARD_UNKNOWNBTN;
 }
 
-/*
-A key by where it is on the keyboard, like macOS's keyCode (see
-T1_apple_keycode_to_tokone_keycode()), not by what the layout prints on
-it: WASD stays where it is on AZERTY. The names are the ones macOS's
-mapping gives each position, a Japanese keyboard's (the key right of 0 and
-- is HAT, right of P is AT). The scancode is bits 16 to 23 of a key
-message's lparam, bit 24 says it's an extended (E0) one. 0 for keys that
-have none (e.g. from an IME): their virtual key is used instead
-*/
+// the scancode is bits 16 to 23 of a key message's lparam, bit 24 the E0 flag
 static u32 T1_os_win_scancode_to_T1_key(T1LParam lparam) {
     u32 scan = (u32)(((u64)lparam >> 16) & 0xFF);
     b8 extended = (((u64)lparam >> 24) & 1) != 0;
 
     if (extended) {
         switch (scan) {
-            case 0x1C: return T1_IO_KEYBOARD_ENTER; // numpad
-            case 0x1D: return T1_IO_KEYBOARD_CONTROL; // right
-            case 0x35: return T1_IO_KEYBOARD_BACKSLASH; // numpad '/'
-            case 0x38: return T1_IO_KEYBOARD_ALT; // right, AltGr
-            // num lock, where a Mac's numpad has clear (0x45 without E0 is pause)
+            case 0x1C: return T1_IO_KEYBOARD_ENTER;
+            case 0x1D: return T1_IO_KEYBOARD_CONTROL;
+            case 0x35: return T1_IO_KEYBOARD_BACKSLASH;
+            case 0x38: return T1_IO_KEYBOARD_ALT;
+            // 0x45 without E0 is pause
             case 0x45: return T1_IO_KEYBOARD_NUMPADCLEAR;
             case 0x47: return T1_IO_KEYBOARD_HOME;
             case 0x48: return T1_IO_KEYBOARD_UPARROW;
@@ -968,7 +904,6 @@ static u32 T1_os_win_scancode_to_T1_key(T1LParam lparam) {
         }
     }
 
-    // the letter rows, left to right
     static const u8 row_q[10] = {'Q','W','E','R','T','Y','U','I','O','P'};
     static const u8 row_a[9] = {'A','S','D','F','G','H','J','K','L'};
     static const u8 row_z[7] = {'Z','X','C','V','B','N','M'};
@@ -982,27 +917,26 @@ static u32 T1_os_win_scancode_to_T1_key(T1LParam lparam) {
         case 0x01: return T1_IO_KEYBOARD_ESCAPE;
         case 0x0B: return T1_IO_KEYBOARD_0;
         case 0x0C: return T1_IO_KEYBOARD_MINUS;
-        case 0x0D: return T1_IO_KEYBOARD_HAT; // '=' on US keyboards
+        case 0x0D: return T1_IO_KEYBOARD_HAT;
         case 0x0E: return T1_IO_KEYBOARD_BACKSPACE;
         case 0x0F: return T1_IO_KEYBOARD_TAB;
-        case 0x1A: return T1_IO_KEYBOARD_AT; // '[' on US keyboards
-        case 0x1B: return T1_IO_KEYBOARD_OPENSQUARE; // ']' on US ones
+        case 0x1A: return T1_IO_KEYBOARD_AT;
+        case 0x1B: return T1_IO_KEYBOARD_OPENSQUARE;
         case 0x1C: return T1_IO_KEYBOARD_ENTER;
         case 0x1D: return T1_IO_KEYBOARD_CONTROL;
         case 0x27: return T1_IO_KEYBOARD_SEMICOLON;
-        case 0x28: return T1_IO_KEYBOARD_COLON; // apostrophe on US ones
-        case 0x29: return T1_IO_KEYBOARD_TILDE; // left of 1
+        case 0x28: return T1_IO_KEYBOARD_COLON;
+        case 0x29: return T1_IO_KEYBOARD_TILDE;
         case 0x2A:
         case 0x36: return T1_IO_KEYBOARD_SHIFT;
-        case 0x2B: return T1_IO_KEYBOARD_CLOSESQUARE; // '\' on US ones
+        case 0x2B: return T1_IO_KEYBOARD_CLOSESQUARE;
         case 0x33: return T1_IO_KEYBOARD_COMMA;
         case 0x34: return T1_IO_KEYBOARD_FULLSTOP;
-        case 0x35: return T1_IO_KEYBOARD_BACKSLASH; // T1's name for '/'
-        case 0x37: return T1_IO_KEYBOARD_ASTERISK; // numpad
+        case 0x35: return T1_IO_KEYBOARD_BACKSLASH;
+        case 0x37: return T1_IO_KEYBOARD_ASTERISK;
         case 0x38: return T1_IO_KEYBOARD_ALT;
         case 0x39: return T1_IO_KEYBOARD_SPACEBAR;
         case 0x3A: return T1_IO_KEYBOARD_CAPSLOCK;
-        // the numpad, whatever num lock says, like on macOS
         case 0x47: return T1_IO_KEYBOARD_7;
         case 0x48: return T1_IO_KEYBOARD_8;
         case 0x49: return T1_IO_KEYBOARD_9;
@@ -1018,7 +952,6 @@ static u32 T1_os_win_scancode_to_T1_key(T1LParam lparam) {
         case 0x53: return T1_IO_KEYBOARD_FULLSTOP;
         case 0x57: return T1_IO_KEYBOARD_F11;
         case 0x58: return T1_IO_KEYBOARD_F12;
-        // Japanese keyboards
         case 0x70:
         case 0x79: return T1_IO_KEYBOARD_KANA; // kana, henkan
         case 0x7B: return T1_IO_KEYBOARD_ROMAJI; // muhenkan, Mac's eisu
@@ -1028,7 +961,6 @@ static u32 T1_os_win_scancode_to_T1_key(T1LParam lparam) {
     }
 }
 
-// A key message's key: where it is, else what the layout makes of it
 static u32 T1_os_win_key(T1WParam vk, T1LParam lparam) {
     if ((((u64)lparam >> 16) & 0xFF) == 0) {
         return T1_os_win_vk_to_T1_key(vk);
@@ -1036,7 +968,6 @@ static u32 T1_os_win_key(T1WParam vk, T1LParam lparam) {
     return T1_os_win_scancode_to_T1_key(lparam);
 }
 
-// The window's client area in T1's screen space (see top of file)
 static void T1_os_win_update_global_window_pos(void) {
     T1WinHandle hwnd = T1_os_win_s->hwnd;
     if (
@@ -1060,7 +991,6 @@ static void T1_os_win_update_global_window_pos(void) {
         (screen_height - (f32)bottom_left.y) / T1_os_win_s->scale);
 }
 
-// The signed x and y in an lparam of mouse messages
 #define T1_LPARAM_X(lparam) ((s32)(s16)((u64)(lparam) & 0xFFFF))
 #define T1_LPARAM_Y(lparam) ((s32)(s16)(((u64)(lparam) >> 16) & 0xFFFF))
 
@@ -1072,7 +1002,6 @@ static void T1_os_win_mouse_moved(T1LParam lparam) {
     T1WinRect client;
     T1_win32->GetClientRect(T1_os_win_s->hwnd, &client);
 
-    // like macOS's locationInWindow: points, from the bottom left
     T1_io_register_key_move_to_pos(
         T1_IO_MOUSE,
         (f32)T1_LPARAM_X(lparam) / T1_os_win_s->scale,
@@ -1080,8 +1009,6 @@ static void T1_os_win_mouse_moved(T1LParam lparam) {
 }
 
 static void T1_os_win_mouse_button(u32 key, b8 down) {
-    // Keeps sending us the mouse while a button is held outside the window,
-    // so we see it come up
     if (down) {
         T1_io_register_keydown(key, 0);
         T1_win32->SetCapture(T1_os_win_s->hwnd);
@@ -1097,11 +1024,7 @@ static void T1_os_win_mouse_button(u32 key, b8 down) {
     }
 }
 
-/*
-The window lost the keyboard (e.g. Alt+Tab): the key-ups go to another
-window, so every key and mouse button held now comes up, or it would stay
-down until pressed again. Gamepads are polled, they stay as they are
-*/
+// the key-ups of what's held go to another window: they'd stay down until pressed again
 static void T1_os_win_release_keys(void) {
     for (u32 key = 0; key <= T1_IO_MOUSE_OTHERCLICK4; key++) {
         if (
@@ -1126,8 +1049,6 @@ static T1LResult T1_WINAPI T1_os_win_window_proc(
             T1_os_win_s->hwnd = hwnd;
             break;
         case T1WM_CLOSE:
-            // The client's loop sees T1_window_close_requested() and shuts
-            // down, the window goes with the process
             T1_os_close_app();
             return 0;
         case T1WM_SIZE: {
@@ -1148,7 +1069,6 @@ static T1LResult T1_WINAPI T1_os_win_window_proc(
             T1_os_win_release_keys();
             break;
         case T1WM_CAPTURECHANGED:
-            // another window took the mouse while a button was held
             if ((T1WinHandle)lparam != hwnd) {
                 for (u32 b = T1_IO_MOUSE_LCLICK; b <= T1_IO_MOUSE_OTHERCLICK4; b++) {
                     if (T1_io_key_is_down((T1IOKey)b)) {
@@ -1158,7 +1078,6 @@ static T1LResult T1_WINAPI T1_os_win_window_proc(
             }
             break;
         case T1WM_ERASEBKGND:
-            // T1_os_window_present() paints all of it
             return 1;
         case T1WM_PAINT:
             T1_win32->ValidateRect(hwnd, NULL);
@@ -1171,10 +1090,7 @@ static T1LResult T1_WINAPI T1_os_win_window_proc(
                     T1_os_win_key(wparam, lparam),
                     /* debounces: */ 0);
             }
-            /*
-            Alt+F4 still closes the window. Other Alt and F10 presses would
-            open the window menu, which stops our loop
-            */
+            // Alt and F10 presses would open the window menu, which stops our loop
             if (message == T1WM_SYSKEYDOWN && wparam == T1VK_F4) { break; }
             return 0;
         case T1WM_KEYUP:
@@ -1201,7 +1117,6 @@ static T1LResult T1_WINAPI T1_os_win_window_proc(
         case T1WM_RBUTTONUP:
             T1_os_win_mouse_button(T1_IO_MOUSE_RCLICK, 0);
             return 0;
-        // Like on macOS, the buttons after left and right are "other" ones
         case T1WM_MBUTTONDOWN:
             T1_os_win_mouse_button(T1_IO_MOUSE_OTHERCLICK1, 1);
             return 0;
@@ -1217,10 +1132,7 @@ static T1LResult T1_WINAPI T1_os_win_window_proc(
                 message == T1WM_XBUTTONDOWN);
             return 1;
         case T1WM_MOUSEWHEEL: {
-            /*
-            The same steps as on macOS, where a notch of a wheel is about
-            1.0 of deltaY
-            */
+            // must match macOS, where a notch of a wheel is about 1.0 of deltaY
             f32 delta =
                 (f32)(s16)((wparam >> 16) & 0xFFFF) / (f32)T1WHEEL_DELTA;
             f32 step = 0.1f;
@@ -1246,13 +1158,8 @@ static T1LResult T1_WINAPI T1_os_win_window_proc(
     return T1_win32->DefWindowProcW(hwnd, message, wparam, lparam);
 }
 
-/*
-Windows only lets the app the user is in bring a window to the front: one
-started from a terminal or an IDE often isn't, and SetForegroundWindow()
-then just flashes the taskbar button. Joining the input of the window in
-front for a moment makes us that app, like macOS's
-activateIgnoringOtherApps
-*/
+// Windows only lets the app the user is in bring a window to the front (else
+// it flashes the taskbar button): joining the front window's input makes us that app
 static void T1_os_win_bring_to_front(T1WinHandle hwnd) {
     T1_win32->SetForegroundWindow(hwnd);
     T1WinHandle front = T1_win32->GetForegroundWindow();
@@ -1299,7 +1206,6 @@ void T1_os_window_open(char ** const fatal_error) {
         return;
     }
 
-    // The client area in pixels from the top left of the main screen
     f32 scale = T1_os_win_s->scale;
     s32 screen_height = T1_win32->GetSystemMetrics(T1SM_CYSCREEN);
     T1WinRect rect;
@@ -1312,12 +1218,6 @@ void T1_os_window_open(char ** const fatal_error) {
     u32 style = T1WS_OVERLAPPEDWINDOW;
     T1_win32->AdjustWindowRectEx(&rect, style, 0, 0);
 
-    /*
-    The initial size is in points, e.g. 1400 x 1000, which may not fit a
-    laptop's screen at 150%. Keep the whole window, title bar included, on
-    the work area (the screen without the taskbar) of the monitor it's
-    mostly on, e.g. a second one it was on when the app last closed.
-    */
     T1WinMonitorInfo monitor;
     T1_std_memset(&monitor, 0, sizeof(T1WinMonitorInfo));
     monitor.size = sizeof(T1WinMonitorInfo);
@@ -1359,7 +1259,6 @@ void T1_os_window_open(char ** const fatal_error) {
         T1_os_win_utf8_to_wide("Invalid app name", title, 256);
     }
 
-    // WM_SIZE and WM_MOVE update T1_global to the size we really got
     T1_os_win_s->hwnd = T1_win32->CreateWindowExW(
         0,
         L"T1Window",
@@ -1382,10 +1281,6 @@ void T1_os_window_open(char ** const fatal_error) {
     T1_os_win_bring_to_front(T1_os_win_s->hwnd);
 }
 
-/*
-Borderless fullscreen: the window loses its frame and covers its monitor.
-No video mode change, so switching is instant.
-*/
 void T1_os_toggle_fullscreen(void) {
     T1WinHandle hwnd = T1_os_win_s->hwnd;
     if (hwnd == NULL) {
@@ -1452,11 +1347,8 @@ void T1_os_enter_fullscreen(void) {
     }
 }
 
-/*
-Note: while the user drags the window's border or title bar, Windows runs
-its own loop inside DispatchMessageW, so the client's frames stop until
-they let go (TODO).
-*/
+// TODO: while the user drags the window's border or title bar, Windows runs its
+// own loop inside DispatchMessageW, so the client's frames stop until they let go
 void T1_os_window_pump_events(const u64 max_wait_us) {
     if (max_wait_us > 0) {
         u32 wait_ms = (u32)((max_wait_us + 999) / 1000);
@@ -1486,7 +1378,6 @@ u8 T1_os_window_close_requested(void) {
 }
 
 u8 T1_os_window_visible(void) {
-    // False while minimized, fully covered or on a locked screen, like macOS
     return
         T1_os_win_s->hwnd != NULL &&
         T1_win32->IsWindowVisible(T1_os_win_s->hwnd) &&
@@ -1499,20 +1390,11 @@ u8 T1_os_window_present(const u32 tex) {
         return 0;
     }
 
-    // waits for the display's refresh, like on macOS
     return T1_gpu_d3d11_present_tex(T1_os_win_s->hwnd, tex);
 }
 
-/*
-FONTS: GDI draws the glyph (GetGlyphOutlineW, 65 levels of grey). GDI has
-no fallback of its own, so each glyph tries the fonts below in order, the
-first one that has it drawing it: Latin first, then Japanese, Chinese,
-Korean, Indic, Thai, African scripts and symbols. T1_font_set_language()
-puts its language's fonts first (Chinese and Japanese share codepoints but
-not shapes). A font Windows doesn't have becomes one it does (GDI picks a
-stand-in), which only costs a try. Codepoints above 0xFFFF need two UTF-16
-units, which GetGlyphIndicesW can't look up: none so far.
-*/
+// GDI has no font fallback: each glyph tries the fonts below in order.
+// GetGlyphIndicesW can't look up codepoints above 0xFFFF (two UTF-16 units).
 static const T1WChar * T1_os_win_font_faces[] = {
     L"Segoe UI",
     L"Meiryo",
@@ -1534,10 +1416,7 @@ static const T1WChar * T1_os_win_font_faces[] = {
 #define T1_OS_WIN_FONT_FACES_SIZE \
     (sizeof(T1_os_win_font_faces) / sizeof(T1_os_win_font_faces[0]))
 
-/*
-The faces a language tries first (indices into T1_os_win_font_faces), by
-its code's start: "zh-Hant", "zh-TW", "zh-HK" before "zh"
-*/
+// matched by the code's start: "zh-Hant", "zh-TW", "zh-HK" before "zh"
 typedef struct {
     const char * code_start;
     u8 faces[3];
@@ -1552,11 +1431,9 @@ static const T1OsWinFontLanguage T1_os_win_font_languages[] = {
     { "ko", { 7, 15, 0 }, 2 },     // Malgun Gothic, Gulim
 };
 
-// the order the faces are tried in, by T1_font_set_language()
 static u8 T1_os_win_font_order[T1_OS_WIN_FONT_FACES_SIZE];
 static u8 T1_os_win_font_order_set = 0;
 
-// code starts with start, as a whole part ("zh" is "zh-Hans"'s, not "zhx")
 static u8 T1_os_win_code_starts_with(const char * code, const char * start) {
     u32 i = 0;
     for (; start[i] != '\0'; i++) {
@@ -1581,7 +1458,6 @@ void T1_os_font_set_language(const char * code) {
         }
     }
     
-    // Latin first (it has no CJK), then the language's, then the rest
     u8 taken[T1_OS_WIN_FONT_FACES_SIZE];
     T1_std_memset(taken, 0, sizeof(taken));
     u32 n = 0;
@@ -1607,7 +1483,7 @@ void T1_os_font_set_language(const char * code) {
 
 #define T1_WIN_FW_NORMAL 400
 #define T1_WIN_DEFAULT_CHARSET 1
-#define T1_WIN_OUT_TT_PRECIS 4 // TrueType where there's a choice
+#define T1_WIN_OUT_TT_PRECIS 4
 #define T1_WIN_ANTIALIASED_QUALITY 4
 #define T1_WIN_GGI_MARK_NONEXISTING_GLYPHS 1
 #define T1_WIN_GGO_GRAY8_BITMAP 6
@@ -1615,7 +1491,6 @@ void T1_os_font_set_language(const char * code) {
 #define T1_WIN_GDI_ERROR 0xFFFFFFFFu
 
 static T1WinHandle T1_os_win_font_dc = NULL;
-// each face at T1_os_win_fonts_size, made when first tried
 static T1WinHandle T1_os_win_fonts[T1_OS_WIN_FONT_FACES_SIZE];
 static f32 T1_os_win_fonts_size = 0.0f;
 
@@ -1649,7 +1524,7 @@ void T1_os_font_glyph(
         if (T1_os_win_font_dc == NULL) { return; }
     }
     
-    // a new size: the fonts again (a positive height is ascent + descent)
+    // a positive height is GDI's ascent + descent
     if (T1_os_win_fonts_size != size) {
         for (u32 i = 0; i < T1_OS_WIN_FONT_FACES_SIZE; i++) {
             if (T1_os_win_fonts[i] != NULL) {
@@ -1681,7 +1556,7 @@ void T1_os_font_glyph(
         const u32 looked_up = T1_win32->GetGlyphIndicesW(
             T1_os_win_font_dc, &unit, 1, &glyph,
             T1_WIN_GGI_MARK_NONEXISTING_GLYPHS);
-        // (glyph 0 is the font's "missing" box)
+        // glyph 0 is the font's "missing" box
         if (looked_up != T1_WIN_GDI_ERROR && glyph != 0xFFFF && glyph != 0) {
             break;
         }
@@ -1701,7 +1576,6 @@ void T1_os_font_glyph(
     if (bytes == T1_WIN_GDI_ERROR) { return; }
     
     *advance = (f32)metrics.cell_inc_x;
-    // nothing to draw (a space)
     if (bytes == 0) {
         *good = 1;
         return;
@@ -1712,7 +1586,6 @@ void T1_os_font_glyph(
     *h = metrics.black_box_y;
     *left = (f32)metrics.glyph_origin.x;
     *top = (f32)metrics.glyph_origin.y;
-    // (only measured)
     if (alpha == NULL) {
         *good = 1;
         return;
@@ -1736,8 +1609,7 @@ void T1_os_font_glyph(
         return;
     }
     
-    // the padding out (each row moves back, never over one not yet read),
-    // 0..64 up to 0..255
+    // in place: each row moves back, never over one not yet read
     for (u32 y = 0; y < *h; y++) {
         const u8 * from = alpha + y * pitch;
         u8 * to = alpha + y * *w;

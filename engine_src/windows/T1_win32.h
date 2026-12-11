@@ -3,18 +3,8 @@
 
 #include "T1_stdint.h"
 
-/*
-What T1 uses of the Win32 API, declared here instead of including
-<windows.h>, so T1 builds without the Windows SDK's headers:
-    gcc mymain.c T1.c -o myapp
-
-Only kernel32 is linked, which every Windows program links anyway. The rest
-(user32, gdi32, ...) is loaded at runtime by T1_win32_load(), the way
-T1_objc.c loads Apple's frameworks, and called through T1_win32.
-
-Names are Win32's with a T1 in front (T1WM_SIZE is WM_SIZE), so they don't
-collide with <windows.h> in your own files.
-*/
+// Not <windows.h>: T1 builds without the Windows SDK. Only kernel32 is linked, the
+// rest loaded at runtime; the T1 prefix avoids clashes with a user's <windows.h>
 
 #if defined(_MSC_VER)
 #define T1_WINAPI __stdcall
@@ -25,7 +15,7 @@ collide with <windows.h> in your own files.
 #endif
 #define T1_WIN_IMPORT __declspec(dllimport)
 
-typedef void *    T1WinHandle; // HANDLE, HWND, HDC, HMODULE, HBRUSH, ...
+typedef void *    T1WinHandle;
 typedef s32       T1WinBool;
 typedef wchar_t   T1WChar; // 16 bits on Windows
 typedef uintptr_t T1WParam;
@@ -40,7 +30,6 @@ typedef struct { s32 left; s32 top; s32 right; s32 bottom; } T1WinRect;
 typedef struct { s32 x; s32 y; } T1WinPoint;
 typedef struct { u32 low; u32 high; } T1WinFileTime;
 
-// GDI's glyphs: FIXED, MAT2, GLYPHMETRICS
 typedef struct { u16 fract; s16 value; } T1WinFixed;
 typedef struct {
     T1WinFixed m11;
@@ -51,7 +40,7 @@ typedef struct {
 typedef struct {
     u32 black_box_x;
     u32 black_box_y;
-    T1WinPoint glyph_origin; // the ink's top left, y up from the baseline
+    T1WinPoint glyph_origin;
     s16 cell_inc_x;
     s16 cell_inc_y;
 } T1WinGlyphMetrics;
@@ -132,7 +121,6 @@ typedef struct {
     u16 processor_revision;
 } T1WinSystemInfo;
 
-// XINPUT_GAMEPAD and XINPUT_STATE
 typedef struct {
     u16 buttons;
     u8  left_trigger;
@@ -258,10 +246,9 @@ typedef struct {
 #define T1LOGPIXELSX 88
 #define T1BLACK_BRUSH 4
 
-// SRWLOCK, a pointer-sized slot
+// Must match SRWLOCK's size: a pointer
 typedef struct { void * ptr; } T1WinSRWLock;
 
-// kernel32, linked
 T1_WIN_IMPORT void T1_WINAPI AcquireSRWLockExclusive(T1WinSRWLock *);
 T1_WIN_IMPORT void T1_WINAPI InitializeSRWLock(T1WinSRWLock *);
 T1_WIN_IMPORT void T1_WINAPI ReleaseSRWLockExclusive(T1WinSRWLock *);
@@ -320,9 +307,7 @@ T1_WIN_IMPORT s32 T1_WINAPI WideCharToMultiByte(
 T1_WIN_IMPORT T1WinBool T1_WINAPI WriteFile(
     T1WinHandle, const void *, u32, u32 *, void *);
 
-// loaded at runtime, NULL if optional and missing
 typedef struct {
-    // user32
     T1WinBool (T1_WINAPI * AdjustWindowRectEx)(
         T1WinRect *, u32, T1WinBool, u32);
     T1WinBool (T1_WINAPI * AttachThreadInput)(u32, u32, T1WinBool);
@@ -371,15 +356,13 @@ typedef struct {
     T1WinBool (T1_WINAPI * ShowWindow)(T1WinHandle, s32);
     T1WinBool (T1_WINAPI * SystemParametersInfoW)(u32, u32, void *, u32);
     T1WinBool (T1_WINAPI * ValidateRect)(T1WinHandle, const T1WinRect *);
-    // user32, optional: Windows 10+, Vista+, Windows 10+
+    // Optional: Windows 10+, Vista+, Windows 10+
     T1WinBool (T1_WINAPI * SetProcessDpiAwarenessContext)(T1WinHandle);
     T1WinBool (T1_WINAPI * SetProcessDPIAware)(void);
     u32 (T1_WINAPI * GetDpiForSystem)(void);
 
-    // gdi32
     s32 (T1_WINAPI * GetDeviceCaps)(T1WinHandle, s32);
     T1WinHandle (T1_WINAPI * GetStockObject)(s32);
-    // gdi32, the fonts' (missing ones: no glyphs, T1_font_glyph())
     T1WinHandle (T1_WINAPI * CreateCompatibleDC)(T1WinHandle);
     T1WinHandle (T1_WINAPI * CreateFontW)(
         s32, s32, s32, s32, s32, u32, u32, u32, u32, u32, u32, u32, u32,
@@ -392,14 +375,12 @@ typedef struct {
         const T1WinMat2 *);
     T1WinHandle (T1_WINAPI * SelectObject)(T1WinHandle, T1WinHandle);
 
-    // optional: winmm, xinput
     u32 (T1_WINAPI * timeBeginPeriod)(u32);
     u32 (T1_WINAPI * XInputGetState)(u32, T1XInputState *);
 } T1Win32;
 
 extern T1Win32 * T1_win32;
 
-// *fatal_error if something that isn't optional is missing
 void T1_win32_load(char ** const fatal_error);
 
 #endif // T1_WIN32_H

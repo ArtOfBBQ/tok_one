@@ -3,13 +3,8 @@
 
 #include "T1_win32.h"
 
-/*
-What T1 uses of Direct3D 11, DXGI and the HLSL compiler, declared here
-instead of including <d3d11.h>: d3d11.dll and d3dcompiler_47.dll are loaded
-at runtime (see T1_gpu_d3d11.c). Their objects are COM objects, called
-through their vtables, which are declared up to the last method T1 calls
-(unused ones are void *, they only hold the place).
-*/
+// The vtables follow the SDK's method order up to the last method T1 calls
+// (unused ones are void *, they only hold the place).
 
 typedef struct {
     u32 data1;
@@ -131,7 +126,6 @@ typedef struct {
     u32 misc_flags;
 } T1D3D11Texture2DDesc;
 
-// view descs: the union after the dimension is u32s, see their use
 typedef struct {
     u32 format;
     u32 view_dimension;
@@ -223,23 +217,20 @@ typedef struct {
     u32 misc_flags;
 } T1D3D11QueryDesc;
 
-// what a T1D3D11_QUERY_TIMESTAMP_DISJOINT query gives
 typedef struct {
-    u64 frequency; // timestamps per second
-    s32 disjoint; // the timestamps can't be trusted (the clock changed)
+    u64 frequency;
+    s32 disjoint;
 } T1D3D11QueryDataTimestampDisjoint;
 
-// what a T1D3D11_QUERY_PIPELINE_STATISTICS query gives, between its
-// Begin() and End()
 typedef struct {
     u64 ia_vertices;
     u64 ia_primitives;
     u64 vs_invocations;
     u64 gs_invocations;
     u64 gs_primitives;
-    u64 c_invocations; // primitives sent to the rasterizer
-    u64 c_primitives; // primitives it drew
-    u64 ps_invocations; // the fragment shader's runs
+    u64 c_invocations;
+    u64 c_primitives;
+    u64 ps_invocations;
     u64 hs_invocations;
     u64 ds_invocations;
     u64 cs_invocations;
@@ -287,7 +278,6 @@ typedef struct {
     u32 flags;
 } T1DXGISwapChainDesc;
 
-// Any COM object, for Release()
 typedef struct T1ComObject T1ComObject;
 typedef struct {
     void * QueryInterface;
@@ -304,7 +294,6 @@ typedef struct T1DXGISwapChain T1DXGISwapChain;
 typedef struct T1DXGIObject T1DXGIObject;
 typedef struct T1D3DBlob T1D3DBlob;
 
-// resources, views, shaders and states are only passed around
 typedef T1ComObject T1D3D11Resource;
 typedef T1ComObject T1D3D11View;
 typedef T1ComObject T1D3D11Shader;
@@ -515,7 +504,6 @@ struct T1D3D11Context {
     const T1D3D11ContextVtbl * vtbl;
 };
 
-// IDXGIObject and the interfaces on it T1 uses: device, adapter, factory
 typedef struct {
     s32 (T1_WINAPI * QueryInterface)(
         T1DXGIObject *, const T1D3DGUID *, void **);
@@ -526,17 +514,13 @@ typedef struct {
     void * GetPrivateData;
     s32 (T1_WINAPI * GetParent)(
         T1DXGIObject *, const T1D3DGUID *, void **);
-    // IDXGIDevice: GetAdapter, IDXGIAdapter: EnumOutputs,
-    // IDXGIFactory: EnumAdapters
     s32 (T1_WINAPI * Method7)(T1DXGIObject *, void *);
-    // the same slot, with the parameters of each interface's method
     union {
-        s32 (T1_WINAPI * GetDesc)(T1DXGIObject *, void * desc); // adapter
-        s32 (T1_WINAPI * MakeWindowAssociation)( // factory
+        s32 (T1_WINAPI * GetDesc)(T1DXGIObject *, void * desc);
+        s32 (T1_WINAPI * MakeWindowAssociation)(
             T1DXGIObject *, T1WinHandle, u32 flags);
     } Method8;
     void * Method9;
-    // IDXGIFactory: CreateSwapChain
     s32 (T1_WINAPI * CreateSwapChain)(
         T1DXGIObject *,
         void * device,

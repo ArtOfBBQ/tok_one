@@ -12,19 +12,7 @@
 #include "T1_os.h"
 #include "T1_d3d11.h"
 
-/*
-The GPU through Direct3D 11, at feature level 11_0 (any GPU since about
-2010, or WARP, Windows' software renderer, without one). d3d11.dll and
-d3dcompiler_47.dll are loaded at runtime, nothing is linked.
-
-The client's shaders are translated to HLSL (see T1_shader_to_hlsl()) and
-compiled when they're loaded. Every texture array is one Direct3D texture,
-every T1Buf a buffer of raw bytes, like on Metal.
-
-Unlike Metal, Direct3D 11 won't let a pass read a texture array while it
-draws or writes into one of its slices. Such a pass reads a copy of that
-array, made just before it, instead (see T1_gpu_d3d11_tex_srvs()).
-*/
+// Direct3D 11 won't let a pass read a texture array it draws or writes into
 
 #define T1_D3D_RELEASE(object) \
     do { \
@@ -34,11 +22,10 @@ array, made just before it, instead (see T1_gpu_d3d11_tex_srvs()).
         } \
     } while (0)
 
-// SRV registers: textures, then buffer(n) at T1_HLSL_BUFS_T + n
+// Must match T1_shader_to_hlsl(): textures, then buffer(n) at T1_HLSL_BUFS_T + n
 #define T1_D3D_SRVS_SIZE (T1_HLSL_BUFS_T + T1_BUFS_I + T1_PASS_BUFS_CAP)
 #define T1_D3D_UAVS_SIZE 8
 
-// what Present() and GetData() return when it matters
 #define T1DXGI_STATUS_OCCLUDED 0x087A0001
 #define T1DXGI_PRESENT_TEST 0x1u
 #define T1DXGI_ERROR_DEVICE_REMOVED ((s32)0x887A0005u)
@@ -56,14 +43,13 @@ static const T1D3DGUID T1_IID_ID3D11Texture2D = {
     0x6f15aaf2, 0xd208, 0x4e89,
     {0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}};
 
-// An entry point of the loaded shaders
 #define T1_D3D_UNITS_CAP 256
 typedef struct {
     c8 name[T1_PIPELINE_FUNC_NAME_CAP];
     T1D3D11Shader * shader;
-    u32 threads[3]; // a kernel's group size
-    u8 uav_buf[T1_D3D_UAVS_SIZE]; // the buffer(n) at u slot, 0xFF for none
-    u8 stage; // 1 vertex, 2 fragment, 3 kernel
+    u32 threads[3];
+    u8 uav_buf[T1_D3D_UAVS_SIZE];
+    u8 stage;
     b8 reads_textures;
 } T1D3DUnit;
 
@@ -72,7 +58,6 @@ typedef struct {
     u32 units_size;
 } T1D3DShaders;
 
-// A T1_buf_read_start(), copied to staging after the next frame's passes
 typedef u8 T1D3DReadState;
 enum {
     T1_D3D_READ_FREE = 0,
@@ -84,17 +69,16 @@ typedef struct {
     T1D3D11Resource * staging;
     u64 offset;
     u64 size;
-    u32 buf_i; // T1_BUFS_CAP for a texture read
+    u32 buf_i;
     u32 tex;
     u32 tex_x;
     u32 tex_y;
     u32 tex_w;
     u32 tex_h;
-    b8 missing; // its buffer or texture was gone: reads zeros
+    b8 missing;
     T1D3DReadState state;
 } T1D3DRead;
 
-// The depth buffer of a pass's "depth_tex", see T1_gpu_d3d11_tex_depth()
 #define T1_D3D_TEX_DEPTHS_CAP 16
 typedef struct {
     T1D3D11Resource * depth;
@@ -111,7 +95,6 @@ typedef struct {
     T1D3D11Context * ctx;
     T1D3DCompileFn compile;
 
-    // a texture array each, and what reads it
     T1D3D11Resource * texs[T1_TEXARRAYS_CAP];
     T1D3D11View * tex_srvs[T1_TEXARRAYS_CAP];
     u32 tex_slices[T1_TEXARRAYS_CAP];
@@ -119,59 +102,48 @@ typedef struct {
     u32 tex_widths[T1_TEXARRAYS_CAP];
     u32 tex_heights[T1_TEXARRAYS_CAP];
     T1TexFormat tex_formats[T1_TEXARRAYS_CAP];
-    // copies for passes that draw into the array, made on first use
     T1D3D11Resource * tex_copies[T1_TEXARRAYS_CAP];
     T1D3D11View * tex_copy_srvs[T1_TEXARRAYS_CAP];
-    // the slices written since their copy was made, see T1_gpu_d3d11_written()
     b8 tex_copy_stale[T1_TEXARRAYS_CAP][T1_TEX_SLICES_CAP];
-    // what passes draw and write into, per slice, made on first use
     T1D3D11View * tex_rtvs[T1_TEXARRAYS_CAP][T1_TEX_SLICES_CAP];
     T1D3D11View * tex_uavs[T1_TEXARRAYS_CAP][T1_TEX_SLICES_CAP];
 
     T1D3D11Resource * bufs[T1_BUFS_CAP];
     T1D3D11View * buf_srvs[T1_BUFS_CAP];
     T1D3D11View * buf_uavs[T1_BUFS_CAP];
-    u64 buf_sizes[T1_BUFS_CAP]; // in bytes, rounded up to 4
+    u64 buf_sizes[T1_BUFS_CAP];
     T1D3DRead reads[T1_BUF_READS_CAP];
 
-    // what every pass's shaders get at T1_FRAME_CONSTS_I and T1_PARAMS_I
     T1D3D11Resource * frame_consts_buf;
     T1D3D11View * frame_consts_srv;
     T1D3D11Resource * params_buf;
     T1D3D11View * params_srv;
-    // a kernel's grid, see T1_shader_to_hlsl()
     T1D3D11Resource * grid_cb;
 
-    T1D3D11State * samplers[3]; // nearest, linear, linear repeat
-    T1D3D11State * blend_states[5]; // by T1_BLEND_*
-    T1D3D11State * raster_states[3]; // by T1_CULL_*
+    T1D3D11State * samplers[3];
+    T1D3D11State * blend_states[5];
+    T1D3D11State * raster_states[3];
     T1D3D11State * depth_state;
     T1D3D11State * no_depth_state;
-    T1D3D11State * additive_depth_state; // tests depth, doesn't write it
+    T1D3D11State * additive_depth_state;
     T1D3DTexDepth tex_depths[T1_D3D_TEX_DEPTHS_CAP];
 
-    T1D3DShaders * shaders; // NULL until the client's first load
-    // per T1_pipelines entry: its units ([1] unused for compute), -1
+    T1D3DShaders * shaders;
     s32 pipeline_units[T1_PIPELINES_CAP][2];
 
-    // a query per frame in flight, see T1_os_gpu_begin_frame()
     T1ComObject * frame_queries[T1_FRAMES_CAP];
     b8 frame_query_issued[T1_FRAMES_CAP];
-    // the GPU's time for each frame's passes: a disjoint query around a
-    // timestamp at the start and one at the end (NULL if not made)
     T1ComObject * frame_disjoints[T1_FRAMES_CAP];
     T1ComObject * frame_starts[T1_FRAMES_CAP];
     T1ComObject * frame_ends[T1_FRAMES_CAP];
-    u64 frame_gpu_us; // see T1_gpu_frame_us()
-    // THE PASS PROFILE (T1_GPU_PROFILE): a timestamp after each pass
+    u64 frame_gpu_us;
     b8 profile;
     T1ComObject * pass_ends[T1_FRAMES_CAP][T1_PASSES_CAP];
-    u32 pass_ends_size[T1_FRAMES_CAP]; // how many the frame ended
-    // and the pass's pipeline statistics, from just before it to its end
+    u32 pass_ends_size[T1_FRAMES_CAP];
     T1ComObject * pass_stats[T1_FRAMES_CAP][T1_PASSES_CAP];
-    u64 profile_us[T1_PASSES_CAP]; // summed over profile_frames
-    u64 profile_shaded[T1_PASSES_CAP]; // fragment shader runs, summed too
-    u32 profile_passes; // the passes the sums are of
+    u64 profile_us[T1_PASSES_CAP];
+    u64 profile_shaded[T1_PASSES_CAP];
+    u32 profile_passes;
     u32 profile_frames;
     u32 frame_i;
     u64 frames_encoded;
@@ -183,15 +155,14 @@ typedef struct {
     u32 back_buffer_h;
     T1D3D11Shader * present_vs;
     T1D3D11Shader * present_ps;
-    b8 occluded; // as the last Present() found
+    b8 occluded;
 
     b8 active;
-    b8 lost; // see T1_gpu_lost()
+    b8 lost;
 } T1D3DState;
 
 static T1D3DState * T1_d3d = NULL;
 
-// The SRVs, UAVs etc. of a stage, all unset
 static T1D3D11View * T1_d3d_null_views[T1_D3D_SRVS_SIZE];
 
 static void T1_gpu_d3d11_unbind_all(void) {
@@ -207,11 +178,6 @@ static void T1_gpu_d3d11_unbind_all(void) {
         ctx, 0, T1_D3D_UAVS_SIZE, T1_d3d_null_views, NULL);
 }
 
-/*
-Compiles HLSL source for an entry point and target (e.g. "vs_5_0").
-Returns the bytecode blob, or NULL with the compiler's messages in
-error_recip (may be NULL)
-*/
 static T1D3DBlob * T1_gpu_d3d11_compile(
     const c8 * source,
     const u32 source_size,
@@ -240,10 +206,6 @@ static T1D3DBlob * T1_gpu_d3d11_compile(
         T1_std_strcat_cap(error_recip, error_recip_cap, entry);
         T1_std_strcat_cap(error_recip, error_recip_cap, ":\n");
         if (errors != NULL) {
-            /*
-            The compiler's messages, cut to what fits: its errors first
-            (it lists every warning before them), then its warnings
-            */
             u32 at = (u32)T1_std_strlen(error_recip);
             const c8 * text = errors->vtbl->GetBufferPointer(errors);
             u32 size = (u32)errors->vtbl->GetBufferSize(errors);
@@ -281,14 +243,8 @@ static T1D3DBlob * T1_gpu_d3d11_compile(
     return code;
 }
 
-/*
-THE SHADER CACHE
-FXC takes seconds for a big shader, so the bytecode of every unit it
-compiles is kept in the writables, t1_shader_<hash>.dxbc, and the next
-start reads it instead. The hash covers the HLSL (which has the client's
-shader and every setting baked in), the entry point and the target, so a
-changed shader compiles again on its own. Old units' files stay behind.
-*/
+// FXC takes seconds: bytecode is cached by a hash of the HLSL, the entry point and
+// the target, which must cover all a unit's compile depends on
 static void T1_gpu_d3d11_cache_path(
     const c8 * source,
     const u32 source_size,
@@ -297,7 +253,6 @@ static void T1_gpu_d3d11_cache_path(
     c8 * recip,
     const u32 recip_cap)
 {
-    // FNV-1a
     u64 hash = 14695981039346656037ull;
     for (u32 i = 0; i < source_size; i++) {
         hash = (hash ^ (u8)source[i]) * 1099511628211ull;
@@ -320,10 +275,6 @@ static void T1_gpu_d3d11_cache_path(
     T1_os_writable_filename_to_pathfile(name, recip, recip_cap);
 }
 
-/*
-A unit's bytecode from the cache, or NULL (*size 0) if it has none. Free it
-with T1_mem_free_managed()
-*/
 static c8 * T1_gpu_d3d11_cache_read(const c8 * path, u32 * size) {
     *size = 0;
     u64 file_size = T1_os_get_filesize(path);
@@ -333,7 +284,7 @@ static c8 * T1_gpu_d3d11_cache_read(const c8 * path, u32 * size) {
     char * error = NULL;
     u32 read = 0;
     T1_os_read_file(path, bytes, &read, file_size + 1, &error);
-    // bytecode starts with "DXBC", anything else isn't ours
+    // Bytecode starts with "DXBC", anything else isn't ours
     if (
         error != NULL ||
         read != (u32)file_size ||
@@ -351,8 +302,8 @@ static T1D3D11View * T1_gpu_d3d11_raw_srv(T1D3D11Resource * buffer, u64 size) {
     T1_std_memset(&desc, 0, sizeof(T1D3D11SRVDesc));
     desc.format = T1DXGI_FORMAT_R32_TYPELESS;
     desc.view_dimension = T1D3D11_SRV_DIMENSION_BUFFEREX;
-    desc.u[0] = 0; // first element
-    desc.u[1] = (u32)(size / 4); // elements
+    desc.u[0] = 0;
+    desc.u[1] = (u32)(size / 4);
     desc.u[2] = T1D3D11_BUFFEREX_SRV_FLAG_RAW;
     T1D3D11View * srv = NULL;
     T1_d3d->device->vtbl->CreateShaderResourceView(
@@ -365,8 +316,8 @@ static T1D3D11View * T1_gpu_d3d11_raw_uav(T1D3D11Resource * buffer, u64 size) {
     T1_std_memset(&desc, 0, sizeof(T1D3D11UAVDesc));
     desc.format = T1DXGI_FORMAT_R32_TYPELESS;
     desc.view_dimension = T1D3D11_UAV_DIMENSION_BUFFER;
-    desc.u[0] = 0; // first element
-    desc.u[1] = (u32)(size / 4); // elements
+    desc.u[0] = 0;
+    desc.u[1] = (u32)(size / 4);
     desc.u[2] = T1D3D11_BUFFER_UAV_FLAG_RAW;
     T1D3D11View * uav = NULL;
     T1_d3d->device->vtbl->CreateUnorderedAccessView(
@@ -374,12 +325,7 @@ static T1D3D11View * T1_gpu_d3d11_raw_uav(T1D3D11Resource * buffer, u64 size) {
     return uav;
 }
 
-/*
-A buffer of raw bytes that shaders read (and kernels write), its size a
-multiple of 4, zeroed. At least room for a Dispatch()'s 3 u32s underneath:
-Direct3D won't make a smaller one with DRAWINDIRECT_ARGS (the views stay the
-size asked for)
-*/
+// Direct3D won't make a DRAWINDIRECT_ARGS buffer smaller than a Dispatch()'s 3 u32s
 static T1D3D11Resource * T1_gpu_d3d11_new_raw_buffer(u64 size) {
     if (size < 12) { size = 12; }
     T1D3D11BufferDesc desc;
@@ -390,7 +336,6 @@ static T1D3D11Resource * T1_gpu_d3d11_new_raw_buffer(u64 size) {
         T1D3D11_BIND_SHADER_RESOURCE | T1D3D11_BIND_UNORDERED_ACCESS;
     desc.misc_flags =
         T1D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS |
-        // (any buffer may hold a compute pass's "threads_buf")
         T1D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS;
 
     // Direct3D doesn't zero new buffers
@@ -408,10 +353,7 @@ static T1D3D11Resource * T1_gpu_d3d11_new_raw_buffer(u64 size) {
     return buffer;
 }
 
-/*
-max_lod 0: the base level only, like Metal's samplers without a mip_filter
-(the nearest one, and every one without mipmaps)
-*/
+// max_lod 0 must match Metal's samplers without a mip_filter
 #if T1_MIPMAPS_ACTIVE == T1_ACTIVE
 #define T1_LINEAR_MAX_LOD T1_F32_MAX
 #elif T1_MIPMAPS_ACTIVE == T1_INACTIVE
@@ -439,10 +381,6 @@ static T1D3D11State * T1_gpu_d3d11_new_sampler(
     return sampler;
 }
 
-/*
-T1's own shaders that draw the window's T1Tex into the back buffer: one
-triangle over the whole viewport, sampling the T1Tex's slice
-*/
 static const c8 * const T1_gpu_d3d11_present_source =
     "Texture2DArray t1_window_tex : register(t0);\n"
     "SamplerState t1_nearest_smp : register(s0);\n"
@@ -461,19 +399,6 @@ static const c8 * const T1_gpu_d3d11_present_source =
     "    return t1_window_tex.Sample(t1_nearest_smp, float3(i.uv, 0.0f));\n"
     "}\n";
 
-/*
-THE PASS PROFILE: with the environment variable T1_GPU_PROFILE set (to
-anything), every pass ends with a timestamp, and every
-T1_D3D_PROFILE_FRAMES frames the console gets each pass's average GPU time
-(from the end of the pass before it: what the GPU spent on it, including
-waiting for its inputs) with what the pass is. For finding where a frame's
-GPU time goes; without the variable nothing is timed but the frame.
-A draw pass also gets how many times its fragment shader ran a frame and
-that per pixel of its target ("shaded 3.4M, 4.0x"): above 1x, pixels are
-shaded and then drawn over (or the shader runs for pixels it discards).
-The count is the GPU's (a pipeline statistics query), helper pixels may be
-in it
-*/
 #define T1_D3D_PROFILE_FRAMES 300
 
 static void T1_gpu_d3d11_profile_init(void) {
@@ -557,7 +482,6 @@ static void T1_gpu_d3d11_profile_report(void) {
         if (pass->u32s.depth_tex != T1_TEX_NONE) {
             T1_std_strcat_cap(line, sizeof(line), ", depth");
         }
-        // the fragment shader's runs, in thousands, and per pixel in tenths
         const u64 shaded = T1_d3d->profile_shaded[p] / frames;
         if (pass->kind == T1_PASS_DRAW && tex != T1_TEX_NONE) {
             const u64 pixels =
@@ -583,7 +507,6 @@ static void T1_gpu_d3d11_profile_report(void) {
     T1_gpu_d3d11_profile_write(line);
 }
 
-// frame slot f is done: its passes' times, from its start timestamp on
 static void T1_gpu_d3d11_profile_read(
     const u32 f,
     const u64 start,
@@ -591,7 +514,6 @@ static void T1_gpu_d3d11_profile_read(
 {
     const u32 size = T1_d3d->pass_ends_size[f];
     if (size != T1_d3d->profile_passes) {
-        // other passes: start over
         T1_d3d->profile_passes = size;
         T1_d3d->profile_frames = 0;
         for (u32 p = 0; p < T1_PASSES_CAP; p++) {
@@ -611,7 +533,7 @@ static void T1_gpu_d3d11_profile_read(
                 T1_d3d->ctx, T1_d3d->pass_stats[f][p], &stats,
                 sizeof(T1D3D11QueryDataPipelineStatistics), 0) != 0)
         {
-            return; // not there yet: this frame doesn't count
+            return;
         }
         shaded[p] = stats.ps_invocations;
     }
@@ -647,7 +569,7 @@ static void T1_gpu_d3d11_init_states(char ** const fatal_error) {
         T1D3D11_TEXTURE_ADDRESS_WRAP,
         T1_LINEAR_MAX_LOD);
 
-    // only color(0) blends, the others are data (like touch ids)
+    // Must match Metal: only color(0) blends, the others are data
     for (u32 blend = 0; blend < 5; blend++) {
         T1D3D11BlendDesc desc;
         T1_std_memset(&desc, 0, sizeof(T1D3D11BlendDesc));
@@ -661,7 +583,7 @@ static void T1_gpu_d3d11_init_states(char ** const fatal_error) {
             desc.render_target[k].blend_op_alpha = T1D3D11_BLEND_OP_ADD;
             desc.render_target[k].write_mask = T1D3D11_COLOR_WRITE_ENABLE_ALL;
         }
-        // like Metal, only the rgb blends, alpha is the output's
+        // Must match Metal: only the rgb blends, alpha is the output's
         if (blend != T1_BLEND_NONE) {
             desc.render_target[0].blend_enable = 1;
             desc.render_target[0].src_blend =
@@ -678,7 +600,7 @@ static void T1_gpu_d3d11_init_states(char ** const fatal_error) {
             device, &desc, &T1_d3d->blend_states[blend]);
     }
 
-    // Metal's front faces: counter-clockwise
+    // Must match Metal's front faces: counter-clockwise
     static const u32 culls[3] = {
         T1D3D11_CULL_NONE, T1D3D11_CULL_BACK, T1D3D11_CULL_FRONT,
     };
@@ -715,7 +637,6 @@ static void T1_gpu_d3d11_init_states(char ** const fatal_error) {
     device->vtbl->CreateDepthStencilState(
         device, &depth, &T1_d3d->no_depth_state);
 
-    // the frame consts, a pass's params and a kernel's grid
     T1_d3d->frame_consts_buf = T1_gpu_d3d11_new_raw_buffer(
         sizeof(T1GPUFrameConsts));
     T1_d3d->params_buf = T1_gpu_d3d11_new_raw_buffer(
@@ -834,11 +755,7 @@ void T1_os_gpu_init(char ** const fatal_error) {
         return;
     }
 
-    /*
-    The GPU, else WARP, Windows' software renderer. Windows 7 doesn't know
-    feature level 11_1 and fails if it's asked for, so 11_0 is asked alone
-    then
-    */
+    // Windows 7 fails if asked for feature level 11_1: then 11_0 alone
     static const u32 levels[2] = {
         T1D3D_FEATURE_LEVEL_11_1, T1D3D_FEATURE_LEVEL_11_0,
     };
@@ -881,11 +798,6 @@ u8 T1_os_gpu_lost(void) {
     return T1_d3d != NULL && T1_d3d->lost;
 }
 
-/*
-A result of Present() or GetData() that says the device is gone (a driver
-crash, TDR, or update, the GPU removed): every resource went with it, see
-T1_gpu_lost()
-*/
 static void T1_gpu_d3d11_check_lost(s32 result) {
     if (
         result == T1DXGI_ERROR_DEVICE_REMOVED ||
@@ -897,23 +809,17 @@ static void T1_gpu_d3d11_check_lost(s32 result) {
     }
 }
 
-// The DXGI adapter (the GPU) of the device, the caller releases it
 static T1DXGIObject * T1_gpu_d3d11_adapter(void) {
     T1DXGIObject * dxgi_device = NULL;
     T1DXGIObject * adapter = NULL;
     T1_d3d->device->vtbl->QueryInterface(
         T1_d3d->device, &T1_IID_IDXGIDevice, (void **)&dxgi_device);
     if (dxgi_device != NULL) {
-        // IDXGIDevice::GetAdapter
         dxgi_device->vtbl->Method7(dxgi_device, &adapter);
     }
     T1_D3D_RELEASE(dxgi_device);
     return adapter;
 }
-
-/*
-TEXTURES
-*/
 
 static void T1_gpu_d3d11_release_tex_views(s32 array_i) {
     T1_D3D_RELEASE(T1_d3d->tex_srvs[array_i]);
@@ -926,7 +832,7 @@ static void T1_gpu_d3d11_release_tex_views(s32 array_i) {
 }
 
 b8 T1_os_gpu_samples_bc(void) {
-    // (every feature level 11_0 GPU, and WARP, samples BC1 and BC3)
+    // Every feature level 11_0 GPU, and WARP, samples BC1 and BC3
     return T1_os_gpu_active();
 }
 
@@ -958,9 +864,9 @@ static T1D3D11View * T1_gpu_d3d11_array_srv(
     T1_std_memset(&desc, 0, sizeof(T1D3D11SRVDesc));
     desc.format = T1_gpu_d3d11_format(format);
     desc.view_dimension = T1D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-    desc.u[0] = 0; // most detailed mip
-    desc.u[1] = 0xFFFFFFFF; // all mips
-    desc.u[2] = 0; // first slice
+    desc.u[0] = 0;
+    desc.u[1] = 0xFFFFFFFF;
+    desc.u[2] = 0;
     desc.u[3] = slices;
     T1D3D11View * srv = NULL;
     T1_d3d->device->vtbl->CreateShaderResourceView(
@@ -968,10 +874,6 @@ static T1D3D11View * T1_gpu_d3d11_array_srv(
     return srv;
 }
 
-/*
-A slice changed (a pass drew or wrote into it, pixels were pushed): the
-next copy of its array copies it again. slice_i -1: every slice
-*/
 static void T1_gpu_d3d11_written(s32 array_i, s32 slice_i) {
     if (array_i < 0 || array_i >= T1_TEXARRAYS_CAP) { return; }
     for (s32 s = 0; s < T1_TEX_SLICES_CAP; s++) {
@@ -981,7 +883,6 @@ static void T1_gpu_d3d11_written(s32 array_i, s32 slice_i) {
     }
 }
 
-// What draws into a slice, made on first use
 static T1D3D11View * T1_gpu_d3d11_tex_rtv(s32 array_i, s32 slice_i) {
     if (
         array_i < 0 || array_i >= T1_TEXARRAYS_CAP ||
@@ -996,7 +897,7 @@ static T1D3D11View * T1_gpu_d3d11_tex_rtv(s32 array_i, s32 slice_i) {
         T1_std_memset(&desc, 0, sizeof(T1D3D11RTVDesc));
         desc.format = T1DXGI_FORMAT_R8G8B8A8_UNORM;
         desc.view_dimension = T1D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
-        desc.u[0] = 0; // mip
+        desc.u[0] = 0;
         desc.u[1] = (u32)slice_i;
         desc.u[2] = 1;
         T1_d3d->device->vtbl->CreateRenderTargetView(
@@ -1008,11 +909,8 @@ static T1D3D11View * T1_gpu_d3d11_tex_rtv(s32 array_i, s32 slice_i) {
     return T1_d3d->tex_rtvs[array_i][slice_i];
 }
 
-/*
-What a kernel writes a slice through, made on first use: Direct3D 11.0
-can't read rgba8 through a view of that format, so it's a view of uints
-that T1's shader helpers pack and unpack
-*/
+// Direct3D 11.0 can't read rgba8 through a view of that format: uints, which T1's
+// shader helpers pack and unpack
 static T1D3D11View * T1_gpu_d3d11_tex_uav(s32 array_i, s32 slice_i) {
     if (
         array_i < 0 || array_i >= T1_TEXARRAYS_CAP ||
@@ -1027,7 +925,7 @@ static T1D3D11View * T1_gpu_d3d11_tex_uav(s32 array_i, s32 slice_i) {
         T1_std_memset(&desc, 0, sizeof(T1D3D11UAVDesc));
         desc.format = T1DXGI_FORMAT_R32_UINT;
         desc.view_dimension = T1D3D11_UAV_DIMENSION_TEXTURE2DARRAY;
-        desc.u[0] = 0; // mip
+        desc.u[0] = 0;
         desc.u[1] = (u32)slice_i;
         desc.u[2] = 1;
         T1_d3d->device->vtbl->CreateUnorderedAccessView(
@@ -1041,7 +939,7 @@ static T1D3D11View * T1_gpu_d3d11_tex_uav(s32 array_i, s32 slice_i) {
 
 static u32 T1_gpu_d3d11_mip_levels(s32 array_i) {
     #if T1_MIPMAPS_ACTIVE == T1_ACTIVE
-    // like Metal: down to 1 pixel, except array 0
+    // Must match Metal: down to 1 pixel, except array 0
     if (array_i == 0) { return 1; }
     if (T1_tex_arrays[array_i].format != T1_TEX_FORMAT_RGBA8) { return 1; }
     u32 size = T1_tex_arrays[array_i].single_img_width;
@@ -1084,7 +982,6 @@ void T1_os_gpu_update_capacity_if_needed(s32 tex_array_i) {
             return;
         }
         if (same_size) {
-            // more slices: a bigger texture, the old slices copied over
             prev = T1_d3d->texs[tex_array_i];
             prev_slices = T1_d3d->tex_slices[tex_array_i];
             T1_d3d->texs[tex_array_i] = NULL;
@@ -1102,15 +999,11 @@ void T1_os_gpu_update_capacity_if_needed(s32 tex_array_i) {
     desc.height = array->single_img_height;
     desc.mip_levels = mips;
     desc.array_size = slices;
-    // typeless, so kernels can write it as uints, see T1_gpu_d3d11_tex_uav()
-    // (a compressed one is only sampled)
     const b8 compressed = array->format != T1_TEX_FORMAT_RGBA8;
     desc.format = compressed ?
         T1_gpu_d3d11_format(array->format) : T1DXGI_FORMAT_R8G8B8A8_TYPELESS;
     desc.sample_count = 1;
     desc.usage = T1D3D11_USAGE_DEFAULT;
-    // any rgba8 texture can be sampled, drawn to and written by compute
-    // passes
     desc.bind_flags = compressed ?
         T1D3D11_BIND_SHADER_RESOURCE :
         (T1D3D11_BIND_SHADER_RESOURCE |
@@ -1134,7 +1027,7 @@ void T1_os_gpu_update_capacity_if_needed(s32 tex_array_i) {
         T1_d3d->texs[tex_array_i], slices, array->format);
     array->gpu_capacity = slices;
 
-    // Direct3D doesn't clear new textures, blank T1Texs start transparent
+    // Direct3D doesn't clear new textures
     f32 clear[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     for (u32 s = prev_slices; s < slices && !compressed; s++) {
         T1D3D11View * rtv = T1_gpu_d3d11_tex_rtv(tex_array_i, (s32)s);
@@ -1143,7 +1036,6 @@ void T1_os_gpu_update_capacity_if_needed(s32 tex_array_i) {
         }
     }
 
-    // the old slices, every mip of them
     for (u32 s = 0; s < prev_slices && prev != NULL; s++) {
         for (u32 m = 0; m < mips; m++) {
             T1_d3d->ctx->vtbl->CopySubresourceRegion(
@@ -1159,7 +1051,6 @@ void T1_os_gpu_update_capacity_if_needed(s32 tex_array_i) {
 
 void T1_os_gpu_delete_texture_array(s32 array_i) {
     if (!T1_os_gpu_active()) { return; }
-    // the depth buffers of its slices, they'd wait for a slot to be reused
     for (u32 i = 0; i < T1_D3D_TEX_DEPTHS_CAP; i++) {
         T1D3DTexDepth * d = &T1_d3d->tex_depths[i];
         if (d->depth != NULL && T1_TEX_ARRAY_I(d->tex) == (u32)array_i) {
@@ -1201,7 +1092,6 @@ void T1_os_gpu_write_tex_slice(
     box.right = x + w;
     box.bottom = y + h;
     box.back = 1;
-    // (a compressed array's rows are rows of 4x4 blocks, its box on them)
     T1_d3d->ctx->vtbl->UpdateSubresource(
         T1_d3d->ctx,
         T1_d3d->texs[tex_array_i],
@@ -1210,7 +1100,7 @@ void T1_os_gpu_write_tex_slice(
         pixels,
         T1_tex_format_row_bytes(format, w),
         T1_tex_format_bytes(format, w, h));
-    // (UpdateSubresource has copied the pixels by now: the caller's again)
+    // UpdateSubresource has copied the pixels by now: the caller's again
     T1_gpu_d3d11_written(tex_array_i, tex_slice_i);
 }
 
@@ -1231,7 +1121,6 @@ void T1_os_gpu_generate_mipmaps_for_texture_array(s32 texture_array_i) {
 #error
 #endif
 
-// A texture the CPU reads, w * h rgba8 pixels, the caller releases it
 static T1D3D11Resource * T1_gpu_d3d11_new_staging_tex(u32 w, u32 h) {
     T1D3D11Texture2DDesc desc;
     T1_std_memset(&desc, 0, sizeof(T1D3D11Texture2DDesc));
@@ -1248,7 +1137,6 @@ static T1D3D11Resource * T1_gpu_d3d11_new_staging_tex(u32 w, u32 h) {
     return staging;
 }
 
-// Copies w * h pixels from a mapped staging texture, row by row
 static void T1_gpu_d3d11_copy_rows(
     u8 * recip,
     const T1D3D11MappedSubresource * mapped,
@@ -1269,17 +1157,13 @@ static void T1_gpu_d3d11_copy_rows(
 #error
 #endif
 
-/*
-BUFFERS
-*/
-
 void T1_os_gpu_buf_new(u32 buf_i, u64 size, u8 * good) {
     *good = 0;
     T1_assert(buf_i < T1_BUFS_CAP);
     if (!T1_os_gpu_active() || buf_i >= T1_BUFS_CAP) { return; }
     T1_assert(T1_d3d->bufs[buf_i] == NULL);
 
-    // raw views count in 4 byte steps
+    // Raw views count in 4 byte steps
     u64 rounded = (size + 3) & ~(u64)3;
     if (rounded > 0xFFFFFFF0u) { return; }
     T1_d3d->bufs[buf_i] = T1_gpu_d3d11_new_raw_buffer(rounded);
@@ -1290,15 +1174,10 @@ void T1_os_gpu_buf_new(u32 buf_i, u64 size, u8 * good) {
     *good =
         T1_d3d->buf_srvs[buf_i] != NULL &&
         T1_d3d->buf_uavs[buf_i] != NULL;
-    // nothing half made: the slot is free for the next try
     if (!*good) { T1_os_gpu_buf_delete(buf_i); }
 }
 
-/*
-Direct3D applies updates in the order they're made, before anything
-encoded after them: before the next frame's passes, after the ones of the
-frame before
-*/
+// Direct3D applies updates in order, before anything encoded after them
 void T1_os_gpu_buf_write(
     u32 buf_i,
     u64 offset,
@@ -1387,7 +1266,6 @@ u32 T1_os_gpu_tex_read_start(u32 tex, u32 x, u32 y, u32 w, u32 h) {
     return read_i;
 }
 
-// Copies the queued reads to their staging, after the frame's passes
 static void T1_gpu_d3d11_encode_reads(void) {
     for (u32 i = 0; i < T1_BUF_READS_CAP; i++) {
         T1D3DRead * r = &T1_d3d->reads[i];
@@ -1397,7 +1275,7 @@ static void T1_gpu_d3d11_encode_reads(void) {
         if (r->buf_i == T1_BUFS_CAP) {
             s32 array_i = T1_TEX_ARRAY_I(r->tex);
             s32 slice_i = T1_TEX_SLICE_I(r->tex);
-            // the texture may have changed size since the read started
+            // The texture may have changed size since the read started
             if (
                 array_i >= T1_TEXARRAYS_CAP ||
                 T1_d3d->texs[array_i] == NULL ||
@@ -1430,7 +1308,6 @@ static void T1_gpu_d3d11_encode_reads(void) {
                 r->missing = 1;
                 continue;
             }
-            // in bytes, no alignment needed (only the views count in 4s)
             T1D3D11Box box;
             box.left = (u32)r->offset;
             box.right = (u32)(r->offset + r->size);
@@ -1455,10 +1332,8 @@ u8 T1_os_gpu_buf_read_finish(u32 read_i, void * recip) {
     if (r->state != T1_D3D_READ_ENCODED) { return 0; }
 
     if (r->missing) {
-        // a deleted buffer or texture reads as zeros
         T1_std_memset(recip, 0, r->size);
     } else {
-        // only if the GPU is done with it, else again later
         T1D3D11MappedSubresource mapped;
         s32 result = T1_d3d->ctx->vtbl->Map(
             T1_d3d->ctx,
@@ -1485,10 +1360,6 @@ u8 T1_os_gpu_buf_read_finish(u32 read_i, void * recip) {
     return 1;
 }
 
-/*
-SHADERS AND PIPELINES
-*/
-
 static void T1_gpu_d3d11_free_shaders(T1D3DShaders * shaders) {
     if (shaders == NULL) { return; }
     for (u32 u = 0; u < shaders->units_size; u++) {
@@ -1514,10 +1385,6 @@ static s32 T1_gpu_d3d11_find_unit(
     return -1;
 }
 
-/*
-The units of a T1_pipelines entry in shaders, 0 if one is missing (then
-the names of what's missing go to error_recip, may be NULL)
-*/
 static b8 T1_gpu_d3d11_pipeline_units(
     const T1D3DShaders * shaders,
     const s32 pipeline_i,
@@ -1571,7 +1438,6 @@ void T1_os_gpu_try_shader_source(
         return;
     }
 
-    // every entry point an HLSL unit
     u32 hlsl_cap = 4 * 1024 * 1024 + (u32)T1_std_strlen(shader_source) * 64;
     c8 * hlsl = T1_mem_malloc_managed(hlsl_cap);
     if (hlsl == NULL) { return; }
@@ -1598,7 +1464,6 @@ void T1_os_gpu_try_shader_source(
 
     c8 * unit = hlsl;
     while (ok && unit != NULL && *unit != '\0') {
-        // the unit goes up to the next one's marker line
         c8 * next = unit + 1;
         while (*next != '\0') {
             if (
@@ -1625,7 +1490,6 @@ void T1_os_gpu_try_shader_source(
         T1D3DUnit * u = &shaders->units[shaders->units_size];
         T1_std_memset(u->uav_buf, 0xFF, T1_D3D_UAVS_SIZE);
 
-        // "//T1_UNIT comp name", then "//T1_THREADS x y z", "//T1_UAV s n"
         const c8 * line = unit + 10;
         u->stage =
             line[0] == 'v' ? 1 :
@@ -1688,7 +1552,6 @@ void T1_os_gpu_try_shader_source(
         T1_gpu_d3d11_cache_path(
             unit, unit_size, u->name, target, cache_path, 512);
 
-        // the cache's bytecode, else FXC's (then cached for next time)
         T1D3D11Device * device = T1_d3d->device;
         s32 created = -1;
         for (u32 attempt = 0; attempt < 2 && created < 0; attempt++) {
@@ -1718,17 +1581,14 @@ void T1_os_gpu_try_shader_source(
                     device->vtbl->CreatePixelShader(device, bytes, size, NULL, &u->shader) :
                     device->vtbl->CreateComputeShader(device, bytes, size, NULL, &u->shader);
             if (code != NULL && created >= 0) {
-                // a write that fails only costs the next start a compile
                 u8 good = 0;
                 T1_os_write_file(cache_path, bytes, (u32)size, &good);
             }
             if (cached != NULL) {
                 T1_mem_free_managed(cached);
-                // the device refused it: a stale or broken file
                 if (created < 0) { T1_os_del_file(cache_path); }
             }
             T1_D3D_RELEASE(code);
-            // only a cached unit gets a second try, compiled
             if (cached == NULL) { break; }
         }
         if (created < 0 || u->shader == NULL) {
@@ -1741,7 +1601,6 @@ void T1_os_gpu_try_shader_source(
     }
     T1_mem_free_managed(hlsl);
 
-    // the pipelines made so far must find their functions
     s32 (* units)[2] = T1_mem_malloc_managed(sizeof(s32) * 2 * T1_PIPELINES_CAP);
     if (units == NULL) {
         T1_gpu_d3d11_free_shaders(shaders);
@@ -1762,7 +1621,6 @@ void T1_os_gpu_try_shader_source(
     }
 
     if (!ok) {
-        // the shaders loaded before stay
         T1_gpu_d3d11_free_shaders(shaders);
         T1_mem_free_managed(units);
         return;
@@ -1785,7 +1643,6 @@ u8 T1_os_gpu_shaders_ready(void) {
 void T1_os_gpu_pipeline_added(s32 pipeline_i, u8 * good) {
     *good = 1;
     if (!T1_os_gpu_shaders_ready()) {
-        // checked when the shaders load
         return;
     }
     *good = T1_gpu_d3d11_pipeline_units(
@@ -1802,15 +1659,6 @@ void T1_os_gpu_pipeline_deleted(s32 pipeline_i) {
     T1_d3d->pipeline_units[pipeline_i][1] = -1;
 }
 
-/*
-PASSES
-*/
-
-/*
-The depth buffer of a pass's "depth_tex", made (again) when it's new or its
-size changed. *clear is set for the first pass of the frame using it. When
-all slots are taken, the one used longest ago is reused.
-*/
 static T1D3D11View * T1_gpu_d3d11_tex_depth(
     u32 tex,
     u32 width,
@@ -1865,14 +1713,8 @@ static T1D3D11View * T1_gpu_d3d11_tex_depth(
     return found->dsv;
 }
 
-/*
-The texture arrays a pass's shaders read, in srvs. An array the pass also
-draws or writes into (target_arrays) can't be read: if the pass reads
-textures, it reads a copy of the array instead, brought up to date now.
-Only the slices written since the last copy are copied (a client may keep
-many render targets of one size as slices of one array: a whole copy per
-pass would be most of the frame's bandwidth)
-*/
+// Only the slices written since the last copy: a whole copy per pass would be most
+// of the frame's bandwidth
 static void T1_gpu_d3d11_tex_srvs(
     T1D3D11View ** srvs,
     const b8 * target_arrays,
@@ -1920,11 +1762,6 @@ static void T1_gpu_d3d11_tex_srvs(
     }
 }
 
-/*
-Every SRV a pass's shaders can read: textures (see above), the frame
-consts, the params (set for this pass now) and the pass's buffers, except
-those in except_bufs (a kernel writes them)
-*/
 static void T1_gpu_d3d11_pass_srvs(
     T1D3D11View ** srvs,
     const T1Pass * pass,
@@ -2002,7 +1839,6 @@ static void T1_gpu_d3d11_encode_draw_pass(const T1Pass * pass) {
         }
     }
 
-    // the "depth_tex"'s depth buffer, cleared by its first pass of the frame
     T1D3D11View * dsv = NULL;
     if (pass->u32s.depth_tex != T1_TEX_NONE) {
         u32 depth_w = T1_tex_get_width((T1Tex)pass->u32s.depth_tex);
@@ -2023,7 +1859,7 @@ static void T1_gpu_d3d11_encode_draw_pass(const T1Pass * pass) {
 
     if (rtvs_size == 0 && dsv == NULL) { return; }
 
-    // targets first: binding them unbinds whatever reads them
+    // Targets first: binding them unbinds whatever reads them
     ctx->vtbl->OMSetRenderTargets(ctx, rtvs_size, rtvs, dsv);
 
     T1D3D11View * srvs[T1_D3D_SRVS_SIZE];
@@ -2065,18 +1901,13 @@ static void T1_gpu_d3d11_encode_draw_pass(const T1Pass * pass) {
         0);
     T1_gpu_d3d11_viewport(width, height);
 
-    /*
-    SV_VertexID counts from 0 whatever the StartVertexLocation, so the
-    shader adds the first vertex itself (t1_vertex_start, see
-    T1_shader_to_hlsl()) and the draw starts at 0, to count it once
-    */
+    // SV_VertexID counts from 0 whatever the StartVertexLocation: the shader adds it
     u32 draw_cb[8] = { pass->u32s.vertex_start, 0, 0, 0, 0, 0, 0, 0 };
     ctx->vtbl->UpdateSubresource(
         ctx, T1_d3d->grid_cb, 0, NULL, draw_cb, 0, 0);
     ctx->vtbl->VSSetConstantBuffers(ctx, 0, 1, &T1_d3d->grid_cb);
 
     ctx->vtbl->Draw(ctx, pass->u32s.vertex_count, 0);
-    // after the copies of the arrays it read
     for (u32 k = 0; k < rtvs_size; k++) {
         u32 tex = pass->u32s.color_tex[k];
         if (rtvs[k] != NULL) {
@@ -2096,7 +1927,6 @@ static void T1_gpu_d3d11_encode_compute_pass(const T1Pass * pass) {
     if (cs_i < 0) { return; }
     const T1D3DUnit * cs = &T1_d3d->shaders->units[cs_i];
 
-    // a grid of threads, a texture to write, or both; or groups from a buffer
     b8 has_threads = pass->u32s.threads[0] > 0;
     const u32 groups_buf = pass->u32s.threads_buf;
     const b8 indirect = groups_buf != T1_BUF_NONE;
@@ -2129,7 +1959,6 @@ static void T1_gpu_d3d11_encode_compute_pass(const T1Pass * pass) {
         grid[2] = pass->u32s.threads[2] > 0 ? pass->u32s.threads[2] : 1;
     }
 
-    // the buffers it writes, the others it reads
     b8 written[T1_PASS_BUFS_CAP];
     T1_std_memset(written, 0, sizeof(written));
     for (u32 slot = 1; slot < T1_D3D_UAVS_SIZE; slot++) {
@@ -2155,7 +1984,6 @@ static void T1_gpu_d3d11_encode_compute_pass(const T1Pass * pass) {
     ctx->vtbl->CSSetConstantBuffers(ctx, 0, 1, &T1_d3d->grid_cb);
 
     if (indirect) {
-        // every thread its group has runs: no grid to stop them
         u32 grid_cb[8] = {
             0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0, 0, 0, 0, 0,
         };
@@ -2167,11 +1995,7 @@ static void T1_gpu_d3d11_encode_compute_pass(const T1Pass * pass) {
         return;
     }
 
-    /*
-    Enough groups to cover the grid, threads past it return right away.
-    Direct3D takes at most 65535 groups a dimension a Dispatch(), more
-    (e.g. a long 1D grid) go in several, each told its first group
-    */
+    // Direct3D takes at most 65535 groups a dimension a Dispatch()
     u32 groups[3];
     for (u32 d = 0; d < 3; d++) {
         groups[d] = (grid[d] + cs->threads[d] - 1) / cs->threads[d];
@@ -2180,7 +2004,7 @@ static void T1_gpu_d3d11_encode_compute_pass(const T1Pass * pass) {
     for (u32 gz = 0; gz < groups[2]; gz += max_groups) {
         for (u32 gy = 0; gy < groups[1]; gy += max_groups) {
             for (u32 gx = 0; gx < groups[0]; gx += max_groups) {
-                // the grid's size, then its first thread (see T1_shader.c)
+                // Must match T1_shader.c: the grid's size, then its first thread
                 u32 grid_cb[8] = {
                     grid[0], grid[1], grid[2], 0,
                     gx * cs->threads[0], gy * cs->threads[1],
@@ -2205,10 +2029,6 @@ static void T1_gpu_d3d11_encode_compute_pass(const T1Pass * pass) {
     T1_gpu_d3d11_unbind_all();
 }
 
-/*
-FRAMES
-*/
-
 static b8 T1_gpu_d3d11_has_frame_timer(const u32 f) {
     return
         T1_d3d->frame_disjoints[f] != NULL &&
@@ -2216,11 +2036,7 @@ static b8 T1_gpu_d3d11_has_frame_timer(const u32 f) {
         T1_d3d->frame_ends[f] != NULL;
 }
 
-/*
-The frame in slot f is done (its event query said so), so its timestamps
-are too, unless the driver is still busy with them: then that frame's
-time stays unknown (S_FALSE, 1) and the last one stays
-*/
+// The driver may still be busy with a done frame's timestamps (S_FALSE)
 static void T1_gpu_d3d11_read_frame_time(const u32 f) {
     if (!T1_gpu_d3d11_has_frame_timer(f)) { return; }
     T1D3D11Context * ctx = T1_d3d->ctx;
@@ -2259,10 +2075,7 @@ const char * T1_os_gpu_name(void) {
     }
     T1DXGIObject * adapter = T1_gpu_d3d11_adapter();
     if (adapter == NULL) { return name; }
-    /*
-    DXGI_ADAPTER_DESC: its Description (128 WCHARs, UTF-16) first, then ids,
-    sizes and a LUID (under 512 bytes in all)
-    */
+    // DXGI_ADAPTER_DESC: Description (128 WCHARs) first, under 512 bytes in all
     u64 desc[64];
     T1_std_memset(desc, 0, sizeof(desc));
     if (adapter->vtbl->Method8.GetDesc(adapter, desc) >= 0) {
@@ -2277,20 +2090,12 @@ const char * T1_os_gpu_name(void) {
     return name;
 }
 
-/*
-Waits until the frame that last used this slot, T1_FRAMES_CAP frames ago,
-is done: this limits the number of frames in flight
-*/
 u8 T1_os_gpu_begin_frame(void) {
     if (!T1_os_gpu_active()) { return 0; }
 
     u32 f = T1_d3d->frame_i;
     if (T1_d3d->frame_query_issued[f] && T1_d3d->frame_queries[f] != NULL) {
-        /*
-        S_FALSE (1) while it isn't done. Sleeping 1 ms between asks (with
-        timeBeginPeriod(1), see T1_os_windows_init()) instead of spinning
-        a core: the GPU is a frame behind, a ms late costs nothing
-        */
+        // Sleep 1 ms, not spin: the GPU is a frame behind, a ms late costs nothing
         while (1) {
             s32 result = T1_d3d->ctx->vtbl->GetData(
                 T1_d3d->ctx, T1_d3d->frame_queries[f], NULL, 0, 0);
@@ -2324,12 +2129,9 @@ u8 T1_os_gpu_render_frame(void) {
         T1_d3d->ctx->vtbl->End(T1_d3d->ctx, T1_d3d->frame_starts[f]);
     }
 
-    // the client's passes, in the order they were made. Without shaders
-    // (e.g. an app that uploads its own pixels) only clear passes run
     for (u32 pass_i = 0; pass_i < T1_passes_size; pass_i++) {
         const T1Pass * pass = T1_passes + pass_i;
-        // a pass that doesn't run is profiled too (as nothing), so that
-        // every query of the frame has something to say
+        // A pass that doesn't run is profiled too: every query of the frame needs an answer
         const b8 profiled = T1_d3d->profile && timed && pass_i < T1_PASSES_CAP;
         if (profiled) {
             T1_d3d->ctx->vtbl->Begin(
@@ -2379,17 +2181,12 @@ u8 T1_os_gpu_render_frame(void) {
     return 1;
 }
 
-/*
-THE WINDOW
-*/
-
 static void T1_gpu_d3d11_release_swap_chain(void) {
     T1_D3D_RELEASE(T1_d3d->back_buffer_rtv);
     T1_D3D_RELEASE(T1_d3d->swap_chain);
     T1_d3d->swap_chain_hwnd = NULL;
 }
 
-// The window's swap chain, made with the device's own DXGI factory
 static b8 T1_gpu_d3d11_make_swap_chain(T1WinHandle hwnd, u32 w, u32 h) {
     T1DXGIObject * adapter = T1_gpu_d3d11_adapter();
     T1DXGIObject * factory = NULL;
@@ -2399,10 +2196,7 @@ static b8 T1_gpu_d3d11_make_swap_chain(T1WinHandle hwnd, u32 w, u32 h) {
     T1_D3D_RELEASE(adapter);
     if (factory == NULL) { return 0; }
 
-    /*
-    The flip model where Windows has it (10, then 8): no copy of each frame
-    for the compositor
-    */
+    // The flip model where Windows has it (10, then 8)
     static const u32 effects[3] = {
         T1DXGI_SWAP_EFFECT_FLIP_DISCARD,
         T1DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
@@ -2423,7 +2217,7 @@ static b8 T1_gpu_d3d11_make_swap_chain(T1WinHandle hwnd, u32 w, u32 h) {
         factory->vtbl->CreateSwapChain(
             factory, T1_d3d->device, &desc, &T1_d3d->swap_chain);
     }
-    // T1 makes the window fullscreen itself, Alt+Enter would be DXGI's
+    // T1 makes the window fullscreen itself: Alt+Enter would be DXGI's
     if (T1_d3d->swap_chain != NULL) {
         factory->vtbl->Method8.MakeWindowAssociation(
             factory, hwnd, T1DXGI_MWA_NO_ALT_ENTER);
@@ -2442,7 +2236,6 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
     }
     T1D3D11Context * ctx = T1_d3d->ctx;
 
-    // the back buffer is the window's size
     T1WinRect client;
     T1_win32->GetClientRect(hwnd, &client);
     u32 win_w = client.right > 0 ? (u32)client.right : 0;
@@ -2463,7 +2256,6 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
         s32 resized = T1_d3d->swap_chain->vtbl->ResizeBuffers(
             T1_d3d->swap_chain, 0, win_w, win_h, T1DXGI_FORMAT_UNKNOWN, 0);
         T1_gpu_d3d11_check_lost(resized);
-        // the old size stays, so the next frame tries again
         if (resized < 0) { return 0; }
         T1_d3d->back_buffer_w = win_w;
         T1_d3d->back_buffer_h = win_h;
@@ -2481,7 +2273,6 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
         if (T1_d3d->back_buffer_rtv == NULL) { return 0; }
     }
 
-    // the T1Tex's slice
     s32 array_i = T1_TEX_ARRAY_I(tex);
     s32 slice_i = T1_TEX_SLICE_I(tex);
     if (
@@ -2504,7 +2295,6 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
         T1_d3d->device, T1_d3d->texs[array_i], &desc, &srv);
     if (srv == NULL) { return 0; }
 
-    // As large as it fits, keeping the aspect ratio, black around it
     u32 tex_w = T1_tex_get_width((T1Tex)tex);
     u32 tex_h = T1_tex_get_height((T1Tex)tex);
     f32 scale_w = (f32)win_w / (f32)tex_w;
@@ -2538,12 +2328,8 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
     T1_gpu_d3d11_unbind_all();
     T1_D3D_RELEASE(srv);
 
-    /*
-    Waits for the display's next refresh, which paces the main loop. Not
-    when the window can't be seen: then it returns right away, occluded,
-    and we report nothing presented, so the loop paces itself and pauses
-    (see T1_os_window_visible())
-    */
+    // An occluded window returns at once: report nothing presented, the loop paces
+    // itself
     s32 presented = T1_d3d->swap_chain->vtbl->Present(T1_d3d->swap_chain, 1, 0);
     T1_gpu_d3d11_check_lost(presented);
     T1_d3d->occluded = presented == T1DXGI_STATUS_OCCLUDED;
@@ -2553,7 +2339,6 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
 b8 T1_gpu_d3d11_occluded(void) {
     if (!T1_os_gpu_active() || T1_d3d->swap_chain == NULL) { return 0; }
     if (T1_d3d->occluded) {
-        // presents nothing, only says whether it would be seen
         s32 result = T1_d3d->swap_chain->vtbl->Present(
             T1_d3d->swap_chain, 0, T1DXGI_PRESENT_TEST);
         T1_gpu_d3d11_check_lost(result);
