@@ -9,7 +9,6 @@ extern u8 T1_gameloop_active;
 void T1_gameloop_init(
     void *(* arg_malloc_fptr)(size_t));
 
-// The client's main loop, see T1.h
 void T1_window_open(T1Tex tex, char ** const fatal_error);
 void T1_window_set_tex(T1Tex tex);
 void T1_window_toggle_fullscreen(void);

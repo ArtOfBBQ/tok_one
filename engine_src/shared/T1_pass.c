@@ -102,7 +102,6 @@ void T1_pass_delete(u32 id) {
     T1_passes_size -= 1;
 }
 
-// A pass property's name and where its u32 is in T1PassU32s
 typedef struct {
     const char * name;
     u32 offset;

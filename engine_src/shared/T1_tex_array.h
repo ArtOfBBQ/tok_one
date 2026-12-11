@@ -25,7 +25,6 @@ enum {
 
 // the bytes of a row of pixels (a compressed one: of a row of 4x4 blocks)
 u32 T1_tex_format_row_bytes(T1TexFormat format, u32 width);
-// the bytes of a whole image
 u32 T1_tex_format_bytes(T1TexFormat format, u32 width, u32 height);
 
 typedef struct {
@@ -69,11 +68,6 @@ void T1_tex_array_delete_slice(s32 array_i, s32 slice_i);
 // whether tex takes BC blocks (only sampled, on every GPU)
 b8 T1_tex_is_compressed(T1Tex tex);
 
-
-
-/*
-Public functions (exposed via T1.h)
-*/
 T1Tex T1_tex_new_rgba(u32 width, u32 height, char ** const fatal_error);
 T1Tex T1_tex_new_bc1(u32 width, u32 height, char ** const fatal_error);
 T1Tex T1_tex_new_bc3(u32 width, u32 height, char ** const fatal_error);

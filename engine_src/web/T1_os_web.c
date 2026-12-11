@@ -175,7 +175,6 @@ static void * T1_os_web_thread_main(void * thread_start) {
     
     void * out = start.function_to_run(start.argument);
     
-    // the thread ends: its T1 thread id goes to the next thread
     T1_os_forget_raw_thread_id((u64)(uintptr_t)pthread_self());
     return out;
 }
@@ -259,7 +258,6 @@ void T1_os_mutex_lock(u32 mutex_id) {
 
 void T1_os_mutex_unlock(u32 mutex_id) {
     T1_assert(mutex_id < T1_os_web_mutexes_size);
-    // only the thread that locked it may unlock it
     T1_assert(T1_os_web_mutex_owners[mutex_id] == (uintptr_t)pthread_self());
     T1_os_web_mutex_owners[mutex_id] = 0;
     __atomic_store_n(&T1_os_web_mutexes[mutex_id], 0, __ATOMIC_RELEASE);

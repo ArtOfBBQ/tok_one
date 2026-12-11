@@ -56,7 +56,7 @@ void * T1_mem_malloc_unmanaged_aligned(
     u32 aligned_to)
 {
     T1_assert(T1_mem_alloc_forever != NULL);
-    T1_assert(size > 0); // don't malloc for 0
+    T1_assert(size > 0);
     T1_assert(
         aligned_to >= sizeof(void*) &&
         (aligned_to & (aligned_to - 1)) == 0);

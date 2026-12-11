@@ -25,7 +25,7 @@ typedef struct {
     u32 buf[T1_PASS_BUFS_CAP]; // T1Bufs, see T1_BUFS_I
     u32 depth_tex; // the T1Tex whose depth buffer a draw pass uses
     u32 vertex_start; // a draw pass's first vertex_id
-    u32 vertex_count; // a draw pass's
+    u32 vertex_count;
     u32 threads[3]; // a compute pass's grid, 0 for write_tex's size
     // or how many groups along each way, 3 u32s in this T1Buf (T1_BUF_NONE:
     // no), this many bytes in; threads_dims: 1 to 3, as the kernel's
@@ -53,7 +53,7 @@ u32 T1_pass_new_clear(T1Tex tex, f32 r, f32 g, f32 b, f32 a);
 u32 T1_pass_new_draw(u32 pipeline_id);
 u32 T1_pass_new_compute(u32 pipeline_id);
 
-// the index of the pass with this id, or -1
+// -1: none
 s32  T1_pass_id_to_i(u32 id);
 // the passes after it move up, so the order stays the same
 void T1_pass_delete(u32 id);

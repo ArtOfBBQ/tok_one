@@ -64,80 +64,80 @@ typedef struct {
 } T1NSSize;
 
 typedef struct {
-    void * class_T1_ns_window; // T1NSWindow
-    void * class_T1_ns_window_delegate; // T1NSWindowDelegate
-    void * class_T1_app_delegate; // T1NSAppDelegate
-    void * class_ns_app; // NSApp
-    void * class_ns_file_manager; // NSFileManager
-    void * class_ns_view; // NSView
-    void * class_ca_metal_layer; // CAMetalLayer
-    void * class_ns_menu; // NSMenu
-    void * class_ns_menu_item; // NSMenuItem
-    void * class_ns_date; // NSDate
-    void * class_ns_screen; // NSScreen
-    void * ns_default_run_loop_mode; // NSDefaultRunLoopMode (an NSString *)
-    void * sel_new; // new
-    void * sel_window; // window
-    void * sel_make_key_and_order_front; // makeKeyAndOrderFront:
-    void * sel_order_front_regardless; // orderFrontRegardless
-    void * sel_length; // length;
-    void * sel_get_bytes_length; // getBytes:length:
-    void * sel_object_at_index; // objectAtIndex:
-    void * sel_shared_application; // sharedApplication
-    void * sel_terminate; // terminate:
-    void * sel_default_manager; // defaultManager
-    void * sel_location_in_window; // locationInWindow:
-    void * sel_button_number; // buttonNumber
-    void * sel_modifier_flags; // modifierFlags;
-    void * func_ns_search_path_dirs_in_domains; // NSSearchPathForDirectoriesInDomains
-    void * sel_delta_y; // deltaY
-    void * sel_content_view; // contentView
-    void * sel_frame; // frame
-    void * sel_get_key_code; // keyCode;
-    void * sel_get_style_mask; // getStyleMask
-    void * sel_toggle_full_screen; // toggleFullScreen:
-    void * sel_set_animation_behavior; // setAnimationBehavior:
-    void * sel_set_delegate; // setDelegate:
-    void * sel_set_title; // setTitle:
-    void * sel_make_main_window; // makeMainWindow
+    void * class_T1_ns_window;
+    void * class_T1_ns_window_delegate;
+    void * class_T1_app_delegate;
+    void * class_ns_app;
+    void * class_ns_file_manager;
+    void * class_ns_view;
+    void * class_ca_metal_layer;
+    void * class_ns_menu;
+    void * class_ns_menu_item;
+    void * class_ns_date;
+    void * class_ns_screen;
+    void * ns_default_run_loop_mode; // an NSString *
+    void * sel_new;
+    void * sel_window;
+    void * sel_make_key_and_order_front;
+    void * sel_order_front_regardless;
+    void * sel_length;
+    void * sel_get_bytes_length;
+    void * sel_object_at_index;
+    void * sel_shared_application;
+    void * sel_terminate;
+    void * sel_default_manager;
+    void * sel_location_in_window;
+    void * sel_button_number;
+    void * sel_modifier_flags;
+    void * func_ns_search_path_dirs_in_domains;
+    void * sel_delta_y;
+    void * sel_content_view;
+    void * sel_frame;
+    void * sel_get_key_code;
+    void * sel_get_style_mask;
+    void * sel_toggle_full_screen;
+    void * sel_set_animation_behavior;
+    void * sel_set_delegate;
+    void * sel_set_title;
+    void * sel_make_main_window;
     void * sel_set_accepts_mouse_events;
     void * sel_set_ordered_index;
     void * sel_close;
-    void * sel_set_content_view; // setContentView:
+    void * sel_set_content_view;
     void * sel_alloc;
-    void * sel_init_with_content_rect_style_mask; // initWithContentRect:styleMask:backing:defer:
-    void * sel_init_with_frame; // initWithFrame:
-    void * sel_layer; // layer
-    void * sel_set_layer; // setLayer:
-    void * sel_set_wants_layer; // setWantsLayer:
-    void * sel_set_device; // setDevice:
-    void * sel_set_pixel_format; // setPixelFormat:
-    void * sel_set_framebuffer_only; // setFramebufferOnly:
-    void * sel_set_maximum_drawable_count; // setMaximumDrawableCount:
-    void * sel_set_display_sync_enabled; // setDisplaySyncEnabled:
-    void * sel_set_contents_scale; // setContentsScale:
-    void * sel_retain; // retain
-    void * sel_set_activation_policy; // setActivationPolicy:
-    void * sel_finish_launching; // finishLaunching
-    void * sel_activate_ignoring_other_apps; // activateIgnoringOtherApps:
-    void * sel_next_event; // nextEventMatchingMask:untilDate:inMode:dequeue:
-    void * sel_send_event; // sendEvent:
-    void * sel_update_windows; // updateWindows
-    void * sel_distant_past; // distantPast
-    void * sel_date_with_time_interval_since_now; // dateWithTimeIntervalSinceNow:
-    void * sel_occlusion_state; // occlusionState
-    void * sel_main_screen; // mainScreen
-    void * sel_backing_scale_factor; // backingScaleFactor
-    void * sel_add_item; // addItem:
-    void * sel_set_submenu; // setSubmenu:
-    void * sel_set_main_menu; // setMainMenu:
-    void * sel_init_with_title_action_key_equivalent; // initWithTitle:action:keyEquivalent:
+    void * sel_init_with_content_rect_style_mask;
+    void * sel_init_with_frame;
+    void * sel_layer;
+    void * sel_set_layer;
+    void * sel_set_wants_layer;
+    void * sel_set_device;
+    void * sel_set_pixel_format;
+    void * sel_set_framebuffer_only;
+    void * sel_set_maximum_drawable_count;
+    void * sel_set_display_sync_enabled;
+    void * sel_set_contents_scale;
+    void * sel_retain;
+    void * sel_set_activation_policy;
+    void * sel_finish_launching;
+    void * sel_activate_ignoring_other_apps;
+    void * sel_next_event;
+    void * sel_send_event;
+    void * sel_update_windows;
+    void * sel_distant_past;
+    void * sel_date_with_time_interval_since_now;
+    void * sel_occlusion_state;
+    void * sel_main_screen;
+    void * sel_backing_scale_factor;
+    void * sel_add_item;
+    void * sel_set_submenu;
+    void * sel_set_main_menu;
+    void * sel_init_with_title_action_key_equivalent;
     // Scaling the window's T1Tex into the window
-    void * sel_set_magnification_filter; // setMagnificationFilter:
-    void * sel_set_contents_gravity; // setContentsGravity:
-    void * sel_set_background_color; // setBackgroundColor:
-    void * func_cf_release; // CFRelease
-    void * func_cg_color_create_generic_rgb; // CGColorCreateGenericRGB
+    void * sel_set_magnification_filter;
+    void * sel_set_contents_gravity;
+    void * sel_set_background_color;
+    void * func_cf_release;
+    void * func_cg_color_create_generic_rgb;
     // Spans one iteration of the client's main loop, see
     // T1_os_window_pump_events()
     void * loop_pool;
@@ -465,7 +465,6 @@ static void T1_os_macos_ns_window_flags_changed(
     (void)selectorptr;
     (void)event;
     
-    // [event modifierFlags];
     uintptr_t modifiers = T1_objc_msg(
         event,
         T1_os_macos_s->sel_modifier_flags);
@@ -541,13 +540,12 @@ static T1NSRect T1_os_macos_ns_window_get_content_frame(
     out.size.x = 0.0;
     out.size.y = 0.0;
     
-    // 1. Get contentView
     void * content_view = (void *)T1_objc_msg(
         self_ptr,
         T1_os_macos_s->sel_content_view);
     
     if (content_view) {
-        // 2. Call [contentView frame] (returns NSRect: 4 doubles / 32 bytes)
+        // [contentView frame] returns an NSRect: 4 doubles, 32 bytes
         
         typedef T1NSRect (* frameFuncType)(void *, void *);
         out = ((frameFuncType)T1_objc_unsafe_get_raw_msg_send())(
@@ -694,7 +692,6 @@ static void T1_os_macos_ns_window_delegate_window_did_resize(
         /* float width: */
             T1_os_macos_ns_window_get_width(
                 window, NULL),
-        /* float height */
             T1_os_macos_ns_window_get_height(
                 window, NULL),
         /* u64 at_timestamp_us: */
@@ -716,7 +713,6 @@ void T1_os_macos_init(void) {
         "setAnimationBehavior:");
     T1_assert(T1_os_macos_s->sel_set_animation_behavior != NULL);
     
-    // classes
     T1_os_macos_s->class_T1_ns_window =
         T1_objc_inherit_from_class(
             /* const char * base_class_name: */
@@ -890,7 +886,6 @@ void T1_os_macos_init(void) {
     T1_os_macos_s->ns_default_run_loop_mode =
         default_mode ? *default_mode : NULL;
     
-    // selectors
     T1_os_macos_s->sel_new = T1_objc_reg_sel(
         "new");
     T1_assert(T1_os_macos_s->sel_new != NULL);
@@ -1458,7 +1453,6 @@ static void T1_os_macos_create_window(
     
     void * pool = T1_objc_autorelease_pool_push();
     
-    // NSScreen *screen = [[NSScreen screens] objectAtIndex:0];
     T1NSRect window_rect = T1_nsrect_make(
         /* x: */ T1_global->window_left,
         /* y: */ T1_global->window_bottom,

@@ -1,7 +1,6 @@
 #ifndef T1_MACRO_SETTINGS_H
 #define T1_MACRO_SETTINGS_H
 
-// These macro definitions change the behavior of your app when you compile.
 #define T1_APP_NAME "T1 app"
 
 #define T1_ACTIVE 1
@@ -28,7 +27,7 @@
 #define T1_FRAMES_CAP 2
 
 #define T1_INITIAL_WINDOW_HEIGHT 1000.0f
-#define T1_INITIAL_WINDOW_WIDTH  1400.0f // 800.0f// 375.0f
+#define T1_INITIAL_WINDOW_WIDTH  1400.0f
 #define T1_INITIAL_WINDOW_LEFT    200.0f
 #define T1_INITIAL_WINDOW_BOTTOM  400.0f
 

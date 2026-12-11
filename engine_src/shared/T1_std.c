@@ -230,9 +230,6 @@ void T1_std_u32_to_string(
     
     recipient[end_i + 1] = '\0';
     
-    // if we started with an input of -32, we should now have
-    // the resut '-' '2' '3', with start_i at '2' and end_i at '3'
-    // we want to swap from start_i to end_i
     while (start_i < end_i) {
         char swap = recipient[start_i];
         recipient[start_i] = recipient[end_i];

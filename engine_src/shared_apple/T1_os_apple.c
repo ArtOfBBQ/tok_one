@@ -45,27 +45,15 @@ u32 T1_os_init_mutex_and_return_id(void) {
     return T1_apple_mutexes_size - 1;
 }
 
-/*
-Attempt to lock a mutex and return True if succesful
-*/
 u8 T1_os_mutex_trylock(const u32 mutex_id) {
     T1_assert(mutex_id < T1_apple_mutexes_size);
     
-    /*
-    If successful, pthread_mutex_trylock() will return zero.
-    Otherwise, an error number will be returned to indicate the error.
-    */
     s32 return_val = pthread_mutex_trylock(&T1_apple_mutexes[mutex_id]);
     
     #if T1_ASSERTS_ACTIVE == T1_ACTIVE
     if (return_val != 0) {
-        // EINVAL = The value specified by mutex is invalid
         T1_assert(return_val != EINVAL);
-        
-        // EPERM = Operation not permitted
         T1_assert(return_val != EPERM);
-        
-        // EBUSY = Mutex is already locked
         T1_assert(return_val == EBUSY);
     }
     #elif T1_ASSERTS_ACTIVE == T1_INACTIVE
@@ -103,27 +91,27 @@ void T1_os_mutex_unlock(u32 mutex_id) {
 }
 
 typedef struct {
-    void * class_ns_filemanager; // NSFileManager
-    void * class_ns_data; // NSData
-    void * class_ns_url; // NSURL
-    void * class_ns_bundle; // NSBundle
-    void * class_ns_process_info; // NSProcessInfo
-    void * sel_default_manager; // defaultManager
-    void * sel_file_exists_at_path_is_directory; // fileExistsAtPath:isDirectory:
-    void * sel_file_url_with_path_is_directory; // fileURLWithPath:isDirectory:
-    void * sel_create_diectory_at_path; // createDirectoryAtPath:withIntermediateDirectories:attributes:error:
-    void * sel_contents_of_directory_at_path_error; // contentsOfDirectoryAtPath:error:
-    void * sel_count; // count:
-    void * sel_last_path_component; // lastPathComponent
-    void * sel_object_at_index; // objectAtIndex:
-    void * sel_main_bundle; // mainBundle
-    void * sel_resource_path; // resourcePath
-    void * sel_data_with_bytes_length; // dataWithBytes:length:
-    void * sel_create_file_at_path_contents_attribs; // createFileAtPath:contents:attributes:
-    void * sel_process_info; // processInfo
-    void * sel_active_processor_count; // activeProcessorCount
-    void * sel_remove_item_at_path_error; // removeItemAtPath:error:
-    void * sel_copy_item_at_path_to_path_error; // copyItemAtPath:toPath:error:
+    void * class_ns_filemanager;
+    void * class_ns_data;
+    void * class_ns_url;
+    void * class_ns_bundle;
+    void * class_ns_process_info;
+    void * sel_default_manager;
+    void * sel_file_exists_at_path_is_directory;
+    void * sel_file_url_with_path_is_directory;
+    void * sel_create_diectory_at_path;
+    void * sel_contents_of_directory_at_path_error;
+    void * sel_count;
+    void * sel_last_path_component;
+    void * sel_object_at_index;
+    void * sel_main_bundle;
+    void * sel_resource_path;
+    void * sel_data_with_bytes_length;
+    void * sel_create_file_at_path_contents_attribs;
+    void * sel_process_info;
+    void * sel_active_processor_count;
+    void * sel_remove_item_at_path_error;
+    void * sel_copy_item_at_path_to_path_error;
     b8 framework_good;
 } T1OSAppleState;
 
@@ -134,7 +122,6 @@ void T1_apple_os_init(void) {
         sizeof(T1OSAppleState));
     T1_std_memset(T1_os_apple_s, 0, sizeof(T1OSAppleState));
     
-    // classes
     T1_os_apple_s->class_ns_filemanager = T1_objc_get_class(
         "NSFileManager");
     T1_os_apple_s->class_ns_data = T1_objc_get_class(
@@ -146,7 +133,6 @@ void T1_apple_os_init(void) {
     T1_os_apple_s->class_ns_process_info =
         T1_objc_get_class("NSProcessInfo");
     
-    // selectors
     T1_os_apple_s->sel_default_manager = T1_objc_reg_sel(
         "defaultManager");
     T1_os_apple_s->sel_file_exists_at_path_is_directory =
@@ -226,9 +212,7 @@ void T1_os_audio_start_loop(void)
 #error
 #endif
 
-/*
-Get a file's size. Returns 0 if no such file
-*/
+// 0 if no such file
 static u64 T1_os_apple_get_filesize_unpooled(const char * filepath) {
     struct stat st;
     if (stat(filepath, &st) != 0 || !S_ISREG(st.st_mode)) { return 0; }
@@ -645,7 +629,6 @@ static void * T1_os_apple_start_thread_with_autorelease(
 
     T1_objc_autorelease_pool_pop(pool);
 
-    // the thread ends: its T1 thread id goes to the next thread
     uint64_t tid;
     pthread_threadid_np(NULL, &tid);
     T1_os_forget_raw_thread_id(tid);

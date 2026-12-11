@@ -25,7 +25,6 @@ typedef struct {
 
 #define T1_IO_MAX_EVENTS_PER_FRAME 10
 typedef struct {
-    // T1IOKey key; // not needed, it's the index
     T1IOFrameEvent list[T1_IO_MAX_EVENTS_PER_FRAME];
     u64 last_down_timestamp;
     b8  is_down;
@@ -97,7 +96,6 @@ T1_io_register_keyup(u32 key_id, u8 debounces)
     T1_io->frame_map[key_id].debounces_down = 0;
     
     if (!T1_io->frame_map[key_id].is_down) {
-        // already up
         return;
     }
     
@@ -157,7 +155,6 @@ T1_io_register_keydown(u32 key_id, u8 debounces)
     T1_io->frame_map[key_id].debounces_up = 0;
     
     if (T1_io->frame_map[key_id].is_down) {
-        // already down
         return;
     }
     
@@ -257,7 +254,6 @@ f32 T1_io_get_pos_y_this_frame(T1IOKey key) {
 void
 T1_io_update_and_clear_for_next_frame(void)
 {
-    // at the end, reset the frame data
     for (T1IOKey i = 0; i < T1_IO_KEY_ABOVEBOUNDS; i++) {
         for (uint32_t j = 0; j < T1_IO_MAX_EVENTS_PER_FRAME; j++) {
             T1_io->frame_map[i].list[j].is_active = 0;
@@ -293,9 +289,7 @@ static b8 T1_io_key_consume_event(
     return 0;
 }
 
-/*
-Public functions (exposed via T1.h)
-*/
+// in T1.h
 b8 T1_io_key_is_down(T1IOKey key) {
     T1_assert(key < T1_IO_KEY_ABOVEBOUNDS);
     return T1_io->frame_map[key].is_down;

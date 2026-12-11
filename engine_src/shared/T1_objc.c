@@ -19,14 +19,14 @@
 typedef struct {
     u64 pushpop_stack[T1_OBJC_THREAD_CAP][T1_OBJC_PUSHPOP_CAP];
     u64 pushpop_stack_size[T1_OBJC_THREAD_CAP];
-    const c8 * (* class_get_name)(void *); // class_getName()
-    void * (* class_get_instance_method)(void *, void *);  // class_getInstanceMethod()
-    void * (* object_get_class)(void *); // object_getClass()
-    void * (* method_get_name)(void *); // method_getName()
-    void   (* method_get_return_type)(void *, char *, size_t); // method_getReturnType
-    s32 (* method_get_number_of_arguments)(void *); // method_getNumberOfArguments()
-    void (* method_get_argument_type)(void *, s32, char *, size_t); // method_getArgumentType
-    const char * (* selector_get_name)(void *); // sel_getName
+    const c8 * (* class_get_name)(void *);
+    void * (* class_get_instance_method)(void *, void *);
+    void * (* object_get_class)(void *);
+    void * (* method_get_name)(void *);
+    void   (* method_get_return_type)(void *, char *, size_t);
+    s32 (* method_get_number_of_arguments)(void *);
+    void (* method_get_argument_type)(void *, s32, char *, size_t);
+    const char * (* selector_get_name)(void *);
     uintptr_t (* msg)(void *, void *);
     uintptr_t (* msg_arg)(void *, void *, uintptr_t);
     uintptr_t (* msg_2arg)(void *, void *, uintptr_t, uintptr_t);
@@ -38,7 +38,7 @@ typedef struct {
     f64    (* msg_get_f64)(void *, void *);
     void * (* get_class)(const char *);
     void (* register_class_pair)(void *);
-    b8 (* class_add_method)(void *, void *, void *, const char *); // class_addMethod
+    b8 (* class_add_method)(void *, void *, void *, const char *);
     void * (* allocate_class_pair)(
         void * superclass,
         const char * name,
@@ -46,10 +46,10 @@ typedef struct {
     void * (* reg_name)(const char *);
     void * class_nsstring;
     void * sel_run;
-    void * sel_run_modal; // runModal
-    void * sel_set_message_text; // setMessageText:
+    void * sel_run_modal;
+    void * sel_set_message_text;
     void * sel_string_with_utf8_string;
-    void * sel_c_string_using_encoding; // cStringUsingEncoding:
+    void * sel_c_string_using_encoding;
     u8 good;
 } T1ObjCState;
 
@@ -284,7 +284,6 @@ typedef void (*objc_ar_pop_fn_type)(void *);
 static objc_ar_pop_fn_type objc_ar_pop_fn = NULL;
 
 void * T1_objc_autorelease_pool_push_internal(void) {
-    // objc_autoreleasePoolPush()
     if (!objc_ar_push_fn) {
         objc_ar_push_fn =
             (objc_ar_push_fn_type)dlsym(
@@ -815,7 +814,6 @@ f64 T1_objc_msg_get_f64(
         T1_objc_s->method_get_return_type(m, ret, sizeof(ret));
         
         if (!T1_objc_encoding_is_f64(ret)) {
-            // build errmsg as before: class, selector, "return type is not double: ", ret
             char errmsg[256];
             T1_std_memset(errmsg, 0, 256);
             T1_std_strcat_cap(errmsg, 256, "T1_objc_msg_get_f64() but float not returned by selector: ");

@@ -207,7 +207,7 @@ typedef struct {
     branch must open and close the same ones)
     */
     u8 * secondary;
-    const c8 * source; // the text that was tokenized
+    const c8 * source;
 } Check;
 
 static u32 tz = 0;
@@ -383,7 +383,7 @@ static u32 after_match(
 
 // Functions, structs, macros and the names of matrices
 static void collect(Check * c) {
-    u32 depth = 0; // of {}
+    u32 depth = 0;
     for (u32 i = 0; i < c->count; i++) {
         u32 k = kind(i);
 
@@ -1256,8 +1256,7 @@ static void global_edits(Gen * g) {
                 g->g_repl[i] = hlsl_target ? "static const" : "const";
             }
         } else if (is(i, "constant") && at_program_scope(c, i)) {
-            // a constant at program scope, HLSL's globals are uniforms
-            // unless they're static
+            // (as above)
             if (is(i + 1, "const")) {
                 if (hlsl_target) {
                     g->g_repl[i] = "static";
@@ -1443,7 +1442,7 @@ static b8 is_name_char(const c8 ch) {
         (ch >= '0' && ch <= '9') || ch == '_';
 }
 
-// The attribute has name (as a whole word) in it
+// as a whole word
 static b8 attr_has(const u32 attr_i, const c8 * name) {
     if (attr_i == UINT32_MAX) { return 0; }
     const c8 * t = T1_token_value(tz, attr_i);
@@ -1715,7 +1714,6 @@ static void make_unit(Gen * g, const u32 entry_f) {
     const Func * e = &c->funcs[entry_f];
     u32 first_kept_func = unit_begin(g, entry_f);
 
-    // the unit's marker line
     static const c8 * const stage_names[] = {"", "vert", "frag", "comp"};
     buf_cat(g->out, "//T1_UNIT ");
     buf_cat(g->out, stage_names[e->stage]);
@@ -1764,7 +1762,6 @@ static void make_unit(Gen * g, const u32 entry_f) {
         }
     }
 
-    // the parameters
     for (u32 p = 0; p < e->params_size; p++) {
         u32 start = e->params_start[p];
         u32 end = e->params_end[p];
@@ -1952,7 +1949,6 @@ static void make_unit(Gen * g, const u32 entry_f) {
         }
     }
 
-    // void main() instead of the entry point's head
     g->u_repl[e->decl_start] = "void main()";
     for (u32 t = e->decl_start + 1; t <= e->params_close; t++) {
         g->u_skip[t] = 1;
@@ -2183,7 +2179,6 @@ static b8 is_scalar(const VType t) {
         t.base == VB_UINT || t.base == VB_BOOL);
 }
 
-// The type a type name means
 static VType vtype_of_name(const Check * c, const u32 i) {
     if (kind(i) != SK_IDENT) { return vtype_none(); }
     if (is_matrix_type(i)) {
@@ -2938,7 +2933,6 @@ static const c8 * hlsl_prim(const u32 i) {
     return NULL;
 }
 
-// a type as it is in HLSL
 static void cat_hlsl_type(Buf * b, const u32 i) {
     const c8 * prim = hlsl_prim(i);
     if (prim != NULL) {
@@ -5066,7 +5060,6 @@ static void make_unit_hlsl(Gen * g, const u32 entry_f) {
     buf_cat(g->out, hlsl_prelude);
     cat_hlsl_prims(g->out);
 
-    // the entry point's head
     {
         u32 s = str_begin(g);
         Buf * a = &g->arena;
@@ -5343,7 +5336,6 @@ static u32 pp_param(const PPMacro * m, const c8 * name, const u32 n) {
     return UINT32_MAX;
 }
 
-// text without the space at its ends
 static void pp_trim(const c8 ** text, u32 * n) {
     while (*n > 0 && pp_space(*text, *text + *n, 1) > 0) {
         u32 skip = pp_space(*text, *text + *n, 1);
@@ -7561,7 +7553,6 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
         buf_cat(pro, str_end(g, s));
     }
 
-    // the return type
     const u32 ret = e->name_i - 1;
     if (e->stage == STAGE_VERTEX) {
         if (find_struct(c, ret) == NULL) {
@@ -7576,7 +7567,6 @@ static void make_unit_wgsl(Gen * g, const u32 entry_f) {
     }
     buf_cat(hd, " ");
 
-    // the entry point's head
     {
         u32 s = str_begin(g);
         buf_cat(&g->arena, hd->data);
@@ -7822,7 +7812,7 @@ static const Func * func_named(const Check * c, const u32 i) {
     return NULL;
 }
 
-// Whether f calls target, through other functions or itself
+// through other functions or itself
 static b8 calls_reach(
     const Check * c,
     const Func * f,
@@ -8142,7 +8132,6 @@ static u32 operand_end(const Check * c, const Func * f, const u32 from) {
     return t;
 }
 
-// The ':' of the '?' at q
 static u32 ternary_colon(const Check * c, const Func * f, const u32 q) {
     u32 t = q + 1;
     u32 inner = 0;

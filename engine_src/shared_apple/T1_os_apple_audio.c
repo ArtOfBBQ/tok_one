@@ -9,8 +9,8 @@
 #include "T1_objc.h"
 
 #define T1kAudioFormatLinearPCM 0x6C70636D
-#define T1kLinearPCMFormatFlagIsSignedInteger (1L << 2) // 0x04
-#define T1kLinearPCMFormatFlagIsPacked (1L << 3) // 0x08
+#define T1kLinearPCMFormatFlagIsSignedInteger 0x04U
+#define T1kLinearPCMFormatFlagIsPacked 0x08U
 
 typedef struct {
     int16_t  mSubframes;
@@ -162,9 +162,8 @@ void T1_apple_audio_start_loop(void) {
     T1_assert(T1_AUDIO_PLATFORM_CHUNKS == 2);
     u32 platform_buffer_size_bytes = T1_AUDIO_CHUNK_FRAMES * 4;
     
-    // stereo 16-bit interleaved linear PCM audio data at 48kHz in SNORM format
+    // stereo 16-bit interleaved linear PCM
     T1AudioStreamBasicDescription audio_stream_basic_description;
-    // we consume 44.1k int16's per second consumed
     audio_stream_basic_description.mSampleRate = 44100.0f;
     audio_stream_basic_description.mFormatID = T1kAudioFormatLinearPCM;
     audio_stream_basic_description.mFormatFlags =
@@ -172,15 +171,14 @@ void T1_apple_audio_start_loop(void) {
         T1kLinearPCMFormatFlagIsPacked;
     audio_stream_basic_description.mBytesPerPacket = 4;
     audio_stream_basic_description.mFramesPerPacket = 1;
-    audio_stream_basic_description.mBytesPerFrame = 4; // 2x 16-bit ints
+    audio_stream_basic_description.mBytesPerFrame = 4;
     audio_stream_basic_description.mChannelsPerFrame = 2;
     audio_stream_basic_description.mBitsPerChannel = 16;
     
     T1AudioQueueRef audio_queue_ref = 0;
     T1AudioQueueBufferRef audio_queue_buffer_refs[2];
     
-    // most of the 0 and nullptr params here are for compressed sound
-    // formats etc.
+    // most of the 0 and NULL params are for compressed formats
     s32 err = T1_aa_s->audio_queue_new_output(
         /* const AudioStreamBasicDescription * _Nonnull inFormat: */
             &audio_stream_basic_description,
@@ -266,7 +264,6 @@ void T1_apple_audio_start_loop(void) {
             0);
 }
 #elif T1_AUDIO_ACTIVE == T1_INACTIVE
-// Pass
 #else
 #error "T1_AUDIO_ACTIVE undefined"
 #endif // T1_AUDIO_ACTIVE

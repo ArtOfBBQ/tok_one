@@ -73,8 +73,6 @@ void T1_os_writable_filename_to_pathfile(
     u32 recipient_capacity);
 
 
-// get current working directory
-
 void T1_os_get_res_dir(
     c8 * recip,
     u32 recip_cap);
@@ -140,9 +138,6 @@ void T1_os_poll_gamepad_events(void);
 #error
 #endif
 
-/*
-Runs function_to_run(argument) on a new thread
-*/
 void T1_os_start_thread(
     void *(*function_to_run)(void *),
     void * argument);
@@ -157,13 +152,11 @@ u64 T1_os_raw_thread_id_to_T1_thread_id(
     u64 raw_in,
     char ** const fatal_error);
 /*
-creates a mutex and return the ID of said mutex for you to store. Mutexes
-are the platform layer's (pthreads, Windows' SRW locks), not recursive
+Mutexes are the platform layer's (pthreads, Windows' SRW locks), not recursive
 */
 #define T1_MUTEXES_CAP 50
 u32 T1_os_init_mutex_and_return_id(void);
 
-/* returns true if mutex succesfully locked */
 u8 T1_os_mutex_trylock(u32 mutex_id);
 
 
@@ -250,21 +243,17 @@ void T1_os_gpu_delete_texture_array(
 
 void T1_os_layer_start_window_resize(u64 timestamp);
 
-// Creates the GPU device and T1's GPU resources, no window needed
+// no window needed
 void T1_os_gpu_init(char ** const fatal_error);
 // T1_os_gpu_init() succeeded
 u8 T1_os_gpu_active(void);
-// see T1_gpu_lost() in T1.h
 u8 T1_os_gpu_lost(void);
-// see T1_gpu_frame_us() in T1.h
 u64 T1_os_gpu_frame_us(void);
-// see T1_gpu_name() in T1.h
 const char * T1_os_gpu_name(void);
 
 // Opens the main window, presenting with the device from T1_os_gpu_init()
 void T1_os_window_open(char ** const fatal_error);
 
-// see T1_gpu_try_shader_source() in T1.h
 void T1_os_gpu_try_shader_source(
     const char * shader_source,
     u8 * good,
@@ -279,10 +268,7 @@ Called for a new entry in T1_pipelines. If shaders are loaded, *good is 0
 when its functions don't exist in them, else they're checked on load.
 */
 void T1_os_gpu_pipeline_added(s32 pipeline_i, u8 * good);
-// releases what the gpu built for the pipeline
 void T1_os_gpu_pipeline_deleted(s32 pipeline_i);
-
-// the texture touch ids are read from, T1_TEX_NONE for none
 
 // GPU memory of size zeroed bytes for T1Buf buf_i
 void T1_os_gpu_buf_new(u32 buf_i, u64 size, u8 * good);
@@ -300,11 +286,6 @@ u32 T1_os_gpu_buf_read_start(u32 buf_i, u64 offset, u64 size);
 u32 T1_os_gpu_tex_read_start(u32 tex, u32 x, u32 y, u32 w, u32 h);
 // 1 once the read's frame is done and its bytes are copied to recip
 u8 T1_os_gpu_buf_read_finish(u32 read_i, void * recip);
-
-/*
-The platform half of the client's main loop (see T1_window_* and T1_frame_*
-in T1.h).
-*/
 
 // Dispatches pending window/input events. If max_wait_us > 0, first waits up
 // to that long for one to arrive. Must be called from the main thread.

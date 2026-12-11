@@ -5,7 +5,6 @@
 void T1_crash(const char * crash_message) {
     T1_os_write_error(crash_message);
     T1_os_write_error("\n");
-    // stop right here, so the debugger shows where things went wrong
     __builtin_trap();
 }
 

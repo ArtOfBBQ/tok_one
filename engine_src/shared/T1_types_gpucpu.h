@@ -19,7 +19,6 @@ Draw passes bind these for both their vertex and fragment functions.
 */
 // T1_FRAME_CONSTS_I etc. are in T1_types_public_gpucpu.h
 
-// What T1 tells shaders about the frame, see T1_FRAME_CONSTS_I
 typedef struct
 {
     uint32_t timestamp; // microseconds

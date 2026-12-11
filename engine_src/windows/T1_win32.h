@@ -402,4 +402,4 @@ extern T1Win32 * T1_win32;
 // *fatal_error if something that isn't optional is missing
 void T1_win32_load(char ** const fatal_error);
 
-#endif
+#endif // T1_WIN32_H

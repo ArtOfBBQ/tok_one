@@ -20,7 +20,6 @@ is kept topped up to that many frames
 
 typedef void (* T1AudioFill)(int16_t * out, uint32_t frames, void * user);
 
-// (see T1.h)
 void T1_audio_start(T1AudioFill fill, void * user, u8 * good);
 
 /*
@@ -31,7 +30,6 @@ T1_audio_start())
 void T1_audio_fill_platform(s16 * out, u32 frames);
 
 #elif T1_AUDIO_ACTIVE == T1_INACTIVE
-// Pass
 #else
 #error "T1_AUDIO_ACTIVE undefined"
 #endif // T1_AUDIO_ACTIVE

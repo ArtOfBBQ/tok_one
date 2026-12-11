@@ -142,13 +142,6 @@ typedef void (* dispatchThreadsFuncType)(
     /* dispatchThreads:(MTLSize): */ T1MTLSize,
     /* threadsPerThreadgroup:(MTLSize): */ T1MTLSize);
 
-/*
-- (id<MTLTexture>)
-    newTextureViewWithPixelFormat:(MTLPixelFormat) pixelFormat 
-    textureType:(MTLTextureType) textureType 
-    levels:(NSRange) levelRange 
-    slices:(NSRange) sliceRange;
-*/
 typedef void * (* newTextureViewFuncType)(
     void *, void *,
     /* withPixelFormat : */ uintptr_t,
@@ -319,107 +312,105 @@ typedef struct {
     // the depth buffers of passes' "depth_tex"s, by T1Tex
     T1GPUTexDepth tex_depths[T1_GPU_TEX_DEPTHS_CAP];
     
-    // objective-c classes
-    void * class_mtl_texture_desc; // MTLTextureDescriptor
-    void * class_mtl_render_pipeline_desc; // MTLRenderPipelineDescriptor
-    void * class_mtl_depth_stencil_desc; // MTLDepthStencilDescriptor
-    void * class_mtl_render_pass_desc; // MTLRenderPassDescriptor
-    void * class_nsurl; // NSURL;
-    // objective-c selectors
-    void * sel_set_depth_attachment_pixel_format; // setDepthAttachmentPixelFormat
-    void * sel_set_vertex_function; // setVertexFunction:
-    void * sel_set_fragment_function; // setFragmentFunction:
-    void * sel_set_label; // setLabel:
-    void * sel_color_attachments; // colorAttachments
-    void * sel_set_clear_color; // setClearColor:
-    void * sel_object_at_indexed_subscript; // objectAtIndexedSubscript:
-    void * sel_set_mutability; // setMutability:
-    void * sel_set_object_at_indexed_subscript; // setObject:atIndexedSubscript:
+    void * class_mtl_texture_desc;
+    void * class_mtl_render_pipeline_desc;
+    void * class_mtl_depth_stencil_desc;
+    void * class_mtl_render_pass_desc;
+    void * class_nsurl;
+    void * sel_set_depth_attachment_pixel_format;
+    void * sel_set_vertex_function;
+    void * sel_set_fragment_function;
+    void * sel_set_label;
+    void * sel_color_attachments;
+    void * sel_set_clear_color;
+    void * sel_object_at_indexed_subscript;
+    void * sel_set_mutability;
+    void * sel_set_object_at_indexed_subscript;
     void * sel_new;
-    void * sel_command_buffer; // commandBuffer
-    void * sel_compute_cmd_enc; // computeCommandEncoder
-    void * sel_set_texture_at_index; // setTexture:atIndex:
-    void * sel_set_bytes_length_atindex; // setBytes:length:atIndex:
-    void * sel_set_compute_pls; // setComputePipelineState:
-    void * sel_new_library_with_URL_error; // newLibraryWithURL:error:
-    void * sel_render_cmd_enc_with_desc; // renderCommandEncoderWithDescriptor:
-    void * sel_set_viewport; // setViewport:
-    void * sel_set_vertex_bytes_length_atindex; // setVertexBytes:length:atIndex:
-    void * sel_set_vertex_buffer_offset_atindex; // setVertexBuffer:offset:atIndex:
-    void * sel_set_fragment_buffer_offset_atindex; // setFragmentBuffer:Offset:atIndex:
-    void * sel_set_fragment_bytes_length_atindex; // setFragmentBytes:length:atIndex:
-    void * sel_set_fragment_texture_at_index; // setFragmentTexture:atIndex:
-    void * sel_set_render_pls; // setRenderPipelineState
-    void * sel_set_depth_stencil_state; // setDepthStencilState:
-    void * sel_set_depth_clip_mode; // setDepthClipMode:
-    void * sel_set_cull_mode; // setCullMode:
-    void * sel_draw_primitives_vertex_start_vertex_count; // drawPrimitives:vertexStart:vertexCount:
-    void * sel_set_front_facing_winding; // setFrontFacingWinding:
-    void * sel_new_function_with_name; // newFunctionWithName
+    void * sel_command_buffer;
+    void * sel_compute_cmd_enc;
+    void * sel_set_texture_at_index;
+    void * sel_set_bytes_length_atindex;
+    void * sel_set_compute_pls;
+    void * sel_new_library_with_URL_error;
+    void * sel_render_cmd_enc_with_desc;
+    void * sel_set_viewport;
+    void * sel_set_vertex_bytes_length_atindex;
+    void * sel_set_vertex_buffer_offset_atindex;
+    void * sel_set_fragment_buffer_offset_atindex;
+    void * sel_set_fragment_bytes_length_atindex;
+    void * sel_set_fragment_texture_at_index;
+    void * sel_set_render_pls;
+    void * sel_set_depth_stencil_state;
+    void * sel_set_depth_clip_mode;
+    void * sel_set_cull_mode;
+    void * sel_draw_primitives_vertex_start_vertex_count;
+    void * sel_set_front_facing_winding;
+    void * sel_new_function_with_name;
     void * sel_width;
     void * sel_height;
-    void * sel_new_compute_pls_with_func; // newComputePipelineStateWithFunction
-    void * sel_new_tex_with_desc; // newTextureWithDescriptor
-    void * sel_new_buf_with_len_options; // newBufferWithLength:options:
-    void * sel_new_render_pls_with_descriptor_error; // newRenderPipelineStateWithDescriptor:error:
+    void * sel_new_compute_pls_with_func;
+    void * sel_new_tex_with_desc;
+    void * sel_new_buf_with_len_options;
+    void * sel_new_render_pls_with_descriptor_error;
     void * sel_contents;
     void * sel_allocated_size;
-    void * sel_pixel_format; // pixelFormat
-    void * sel_array_length; // arrayLength
+    void * sel_pixel_format;
+    void * sel_array_length;
     void * sel_texture_type;
-    void * sel_set_texture_type; // setTextureType:
-    void * sel_new_texture_view_with_pixel_format; // newTextureViewWithPixelFormat:textureType:levels:slices: 
-    void * sel_set_array_length; // setArrayLength;
-    void * sel_set_pixel_format; // setPixelFormat:
-    void * sel_set_blending_enabled; // setBlendingEnabled:
-    void * sel_set_source_rgb_blend_factor; // setSourceRGBBlendFactor:
-    void * sel_set_dest_rgb_blend_factor; // setDestinationRGBBlendFactor:
-    void * sel_set_rgb_blend_operation; // setRgbBlendOperation:
-    void * sel_set_storage_mode; // setStorageMode:
-    void * sel_set_usage; // setUsage:
-    void * sel_set_width; // setWidth:
-    void * sel_set_height; // setHeight:
-    void * sel_set_mipmap_level_count; // setMipmapLevelCount:
+    void * sel_set_texture_type;
+    void * sel_new_texture_view_with_pixel_format;
+    void * sel_set_array_length;
+    void * sel_set_pixel_format;
+    void * sel_set_blending_enabled;
+    void * sel_set_source_rgb_blend_factor;
+    void * sel_set_dest_rgb_blend_factor;
+    void * sel_set_rgb_blend_operation;
+    void * sel_set_storage_mode;
+    void * sel_set_usage;
+    void * sel_set_width;
+    void * sel_set_height;
+    void * sel_set_mipmap_level_count;
     void * sel_usage;
-    void * sel_mipmap_level_count; // mipmapLevelCount
+    void * sel_mipmap_level_count;
     void * sel_new_depth_stencil_state_with_desc;
-    void * sel_blit_command_encoder; // blitCommandEncoder
-    void * sel_copy_from_buffer_source_offset_to_buffer; // copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:
+    void * sel_blit_command_encoder;
+    void * sel_copy_from_buffer_source_offset_to_buffer;
     void * sel_copy_from_buffer_source_offset_source_bytes_per_row; 
-    void * sel_generate_mipmaps_for_texture; // generateMipmapsForTexture:
-    void * sel_present_drawable; // presentDrawable:
-    void * sel_commit; // commit
-    void * sel_wait_until_completed; // waitUntilCompleted
-    void * sel_gpu_start_time; // GPUStartTime
-    void * sel_gpu_end_time; // GPUEndTime
-    void * sel_status; // status
-    void * sel_retain; // retain
-    void * sel_release; // release
-    void * sel_end_encoding; // endEncoding
-    void * sel_next_drawable; // nextDrawable
-    void * sel_set_drawable_size; // setDrawableSize:
-    void * sel_texture; // texture
-    void * sel_copy_from_texture_to_texture; // copyFromTexture:toTexture:
-    void * sel_copy_from_texture_region_to_texture; // copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:
-    void * sel_copy_from_texture_to_buffer; // copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:
-    void * sel_new_buffer_with_bytes_no_copy; // newBufferWithBytesNoCopy:length:options:deallocator:
-    void * sel_set_buffer_offset_atindex; // setBuffer:offset:atIndex:
-    void * sel_new_command_queue; // newCommandQueue
-    void * sel_vertex_buffers; // vertexBuffers
-    void * sel_new_default_library; // newDefaultLibrary
-    void * sel_depth_attachment; // depthAttachment
-    void * sel_set_load_action; // setLoadAction:
-    void * sel_set_clear_depth; // setClearDepth:
-    void * sel_set_store_action; // setStoreAction:
-    void * sel_set_texture; // setTexture:
-    void * sel_set_depth_write_enabled; // setDepthWriteEnabled:
-    void * sel_set_depth_compare_function; // setDepthCompareFunction:
-    void * sel_render_pass_desc; // renderPassDescriptor
-    void * sel_file_URL_with_path_is_directory; // fileURLWithPath:isDirectory:
-    void * sel_dispatch_threads_threadsperthreadgroup; // dispatchThreads:threadsPerThreadsGroup:
-    void * sel_dispatch_groups_indirect; // dispatchThreadgroupsWithIndirectBuffer:...
-    void * sel_new_lib_with_source_options_error; // newLibraryWithSource:options:error:
-    void * sel_description; // description 
+    void * sel_generate_mipmaps_for_texture;
+    void * sel_present_drawable;
+    void * sel_commit;
+    void * sel_wait_until_completed;
+    void * sel_gpu_start_time;
+    void * sel_gpu_end_time;
+    void * sel_status;
+    void * sel_retain;
+    void * sel_release;
+    void * sel_end_encoding;
+    void * sel_next_drawable;
+    void * sel_set_drawable_size;
+    void * sel_texture;
+    void * sel_copy_from_texture_to_texture;
+    void * sel_copy_from_texture_region_to_texture;
+    void * sel_copy_from_texture_to_buffer;
+    void * sel_new_buffer_with_bytes_no_copy;
+    void * sel_set_buffer_offset_atindex;
+    void * sel_new_command_queue;
+    void * sel_vertex_buffers;
+    void * sel_new_default_library;
+    void * sel_depth_attachment;
+    void * sel_set_load_action;
+    void * sel_set_clear_depth;
+    void * sel_set_store_action;
+    void * sel_set_texture;
+    void * sel_set_depth_write_enabled;
+    void * sel_set_depth_compare_function;
+    void * sel_render_pass_desc;
+    void * sel_file_URL_with_path_is_directory;
+    void * sel_dispatch_threads_threadsperthreadgroup;
+    void * sel_dispatch_groups_indirect;
+    void * sel_new_lib_with_source_options_error;
+    void * sel_description;
     // what shaders get at T1_FRAME_CONSTS_I this frame
     T1GPUFrameConsts frame_consts;
     f32 retina_scaling_factor;
@@ -636,9 +627,9 @@ void T1_apple_gpu_init(
         "setStorageMode:");
     ags->sel_set_usage = T1_objc_reg_sel("setUsage:");
     ags->sel_set_width = T1_objc_reg_sel(
-        "setWidth:"); // setWidth:
+        "setWidth:");
     ags->sel_set_height = T1_objc_reg_sel(
-        "setHeight:"); // setWidth:
+        "setHeight:");
     ags->sel_set_mipmap_level_count = T1_objc_reg_sel(
         "setMipmapLevelCount:");
     ags->sel_usage = T1_objc_reg_sel("usage");
@@ -1471,7 +1462,6 @@ void T1_os_gpu_delete_texture_array(
 
 #if T1_TEXTURES_ACTIVE == T1_ACTIVE
 #elif T1_TEXTURES_ACTIVE == T1_INACTIVE
-// Pass
 #else
 #error
 #endif
@@ -1489,7 +1479,6 @@ void T1_os_gpu_generate_mipmaps_for_texture_array(
         ags->command_queue,
         ags->sel_command_buffer);
     
-    // Create a blit command encoder
     void * blit_mipmap_encoder = (void *)T1_objc_msg(
         combuf,
         ags->sel_blit_command_encoder);
@@ -1507,7 +1496,6 @@ void T1_os_gpu_generate_mipmaps_for_texture_array(
     T1_objc_msg(combuf, ags->sel_wait_until_completed);
 }
 #elif T1_MIPMAPS_ACTIVE == T1_INACTIVE
-// Pass
 #else
 #error
 #endif
@@ -2748,10 +2736,7 @@ static void T1_gpu_wait_for_frame_slot(void) {
     T1_gpu_release(combuf);
 }
 
-/*
-Encodes and commits the client's passes. Doesn't touch the screen.
-Returns false if nothing was rendered.
-*/
+// Doesn't touch the screen
 static b8 T1_gpu_render_frame(void) {
     void * combuf = (void *)T1_objc_msg(
         ags->command_queue,

@@ -27,7 +27,6 @@ u64 T1_os_raw_thread_id_to_T1_thread_id(
     if (*fatal_error != 0) { return UINT64_MAX; }
     
     T1_assert(raw_in != 0); // 0 marks a free slot
-    // new threads register themselves here, maybe several at once
     T1_os_mutex_lock(T1_os_s->thread_id_map_mutex_id);
     u64 out = UINT64_MAX;
     for (u64 i = 0; i < T1_os_s->thread_id_map_size; i++) {
@@ -85,7 +84,6 @@ void T1_os_res_filename_to_pathfile(
     
     T1_os_get_res_dir(recipient, recip_cap);
     
-    // u32 separator_size = platform_get_directory_separator_size();
     T1_os_get_dir_separator(
         /* recipient: */ recipient + T1_std_strlen(recipient));
     T1_std_strcat_cap(

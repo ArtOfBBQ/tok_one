@@ -4,7 +4,6 @@
 #include "T1_mem.h"
 #include "T1_os.h"
 #include "T1_bc.h"
-// #include "T1_cpu_gpu_shared_types.h"
 
 static u32 tex_arrays_mutex_ids[T1_TEXARRAYS_CAP];
 
@@ -13,7 +12,6 @@ u32 T1_tex_arrays_size = 0;
 
 void T1_tex_array_init(void) {
     
-    // initialize texture arrays
     T1_tex_arrays = (T1TexArray *)
         T1_mem_malloc_unmanaged(
             sizeof(T1TexArray) *
@@ -126,9 +124,6 @@ T1Tex T1_tex_array_new_slice(
     T1_assert(width > 0);
     T1_assert(height > 0);
     
-    // *****************
-    // find out if same width/height was already used
-    // set new_texturearray_i and new_texture_i if so
     for (
         s16 i = 0;
         i < (s16)T1_tex_arrays_size;
@@ -176,8 +171,6 @@ T1Tex T1_tex_array_new_slice(
         }
     }
     
-    // if this is a new texturearray (we never saw
-    // these image dimensions before)
     if (retval == T1_TEX_NONE) {
         s16 array_i = 0;
         if (takes == T1_TEX_FORMAT_A8) {

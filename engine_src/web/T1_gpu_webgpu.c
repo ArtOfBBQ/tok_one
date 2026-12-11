@@ -9,8 +9,6 @@ The client's shaders are translated to WGSL (T1_shader_to_wgsl()), one
 module per entry point; how a pass binds what they use is in THE GPU in
 T1_web.html. A frame's passes go into one command encoder, submitted when
 T1_os_gpu_render_frame() is done with them.
-
-Mipmaps are drawn by the page (WebGPU has no generateMipmap).
 */
 
 #include "T1_os.h"
@@ -154,10 +152,6 @@ const char * T1_os_gpu_name(void) {
     return name;
 }
 
-/*
-TEXTURES
-*/
-
 b8 T1_os_gpu_samples_bc(void) {
     return T1_wgpu.active && T1_web_gpu_samples_bc() != 0;
 }
@@ -274,10 +268,6 @@ void T1_os_gpu_generate_mipmaps_for_texture_array(s32 texture_array_i) {
 #error
 #endif
 
-/*
-SHADERS AND PIPELINES
-*/
-
 static void T1_os_web_pipeline_to_js(s32 pipeline_i, u8 * good) {
     const T1Pipeline * p = &T1_pipelines[pipeline_i];
     *good = (u8)T1_web_gpu_pipeline(
@@ -363,10 +353,6 @@ void T1_os_gpu_pipeline_deleted(s32 pipeline_i) {
     T1_web_gpu_pipeline_delete(pipeline_i);
 }
 
-/*
-BUFFERS
-*/
-
 void T1_os_gpu_buf_new(u32 buf_i, u64 size, u8 * good) {
     *good = T1_wgpu.active && T1_web_gpu_buf_new(buf_i, (f64)size);
 }
@@ -401,10 +387,6 @@ u8 T1_os_gpu_buf_read_finish(u32 read_i, void * recip) {
     if (!T1_wgpu.active || read_i == T1_BUF_READ_NONE) { return 0; }
     return (u8)T1_web_gpu_read_finish(read_i, recip);
 }
-
-/*
-FRAMES
-*/
 
 u8 T1_os_gpu_begin_frame(void) {
     // WebGPU paces the frames in flight itself

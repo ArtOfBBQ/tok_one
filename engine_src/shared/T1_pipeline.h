@@ -17,7 +17,6 @@ can't be animated or merged.
 // the output covers what's there by its alpha, its rgb must be
 // premultiplied by that alpha
 #define T1_BLEND_PREMULTIPLIED_ALPHA 2
-// the output covers what's there by its alpha, its rgb is not premultiplied
 #define T1_BLEND_STRAIGHT_ALPHA 3
 // as T1_BLEND_STRAIGHT_ALPHA, tested against depth but not writing it (as
 // T1_BLEND_ADDITIVE): a see-through edge that mustn't hide what's drawn
@@ -61,7 +60,7 @@ u32 T1_pipeline_new_compute(
     const c8 * kernel_fn,
     u8 * good);
 
-// the index of the pipeline with this id, or -1
+// or -1
 s32  T1_pipeline_id_to_i(u32 id);
 void T1_pipeline_delete(u32 id);
 

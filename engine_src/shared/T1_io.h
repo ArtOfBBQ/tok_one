@@ -24,9 +24,7 @@ void T1_io_register_keydown(u32 key_id, u8 debounces);
 void T1_io_register_key_move_to_pos(T1IOKey key_id, f32 x, f32 y);
 void T1_io_update_and_clear_for_next_frame(void);
 
-/*
-Public functions (exposed via T1.h)
-*/
+// in T1.h
 b8   T1_io_key_is_down(T1IOKey key);
 b8   T1_io_key_consume_tap_began_frame(T1IOKey key);
 b8   T1_io_key_consume_short_tap_this_frame(T1IOKey key);

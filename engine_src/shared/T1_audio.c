@@ -17,7 +17,7 @@ static u8 T1_audio_started = 0;
 
 void T1_audio_start(T1AudioFill fill, void * user, u8 * good) {
     T1_assert(fill != NULL);
-    T1_assert(!T1_audio_started); // (once: see T1.h)
+    T1_assert(!T1_audio_started);
     *good = 0;
     if (T1_audio_started) { return; }
     T1_audio_fill = fill;
@@ -36,7 +36,6 @@ void T1_audio_fill_platform(s16 * out, const u32 frames) {
 }
 
 #elif T1_AUDIO_ACTIVE == T1_INACTIVE
-// Pass
 #else
 #error "T1_AUDIO_ACTIVE undefined!"
 #endif // T1_AUDIO_ACTIVE

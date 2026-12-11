@@ -19,7 +19,7 @@ next multiple of this many microseconds instead of letting the loop spin
 typedef struct {
     u64 previous_time; // 0 for none, the next elapsed is then 0
     u64 next_poll_us; // see T1_GAMELOOP_FRAME_STEP_US
-    u32 window_tex; // the T1Tex the window shows
+    u32 window_tex;
     b8 frame_begun; // the client's frame, between two T1_frame_update()s
     b8 frame_resized; // the window settled on a new size
     b8 window_opened; // the first frame reports a resize right away
@@ -158,8 +158,7 @@ u8 T1_frame_update(void) {
     if (!T1_gameloop_active) { return 0; }
     const b8 windowed = T1_gl_s->window_tex != T1_TEX_NONE;
     
-    // Finishes the client's frame: renders its passes and shows the
-    // window's T1Tex (without a window: no events, no waiting, see T1.h)
+    // (without a window: no events, no waiting, see T1.h)
     b8 presented = 0;
     if (T1_gl_s->frame_begun) {
         T1_gl_s->frame_begun = 0;

@@ -29,14 +29,6 @@ u32 T1_tex_read_start(T1Tex tex, u32 x, u32 y, u32 w, u32 h) {
     return T1_os_gpu_tex_read_start(tex, x, y, w, h);
 }
 
-
-/*
-3D models
-*/
-
-/*
-Files
-*/
 void T1_res_path(const char * filename, char * recip, u32 recip_cap) {
     T1_os_res_filename_to_pathfile(filename, recip, recip_cap);
 }
@@ -80,9 +72,6 @@ u8 T1_file_exists(const char * path) {
     return T1_os_file_exists(path);
 }
 
-/*
-The operating system
-*/
 u64 T1_time_us(void) {
     return T1_os_get_current_time_us();
 }
@@ -108,9 +97,6 @@ void T1_write_error(const char * text) {
     T1_os_write_error(text);
 }
 
-/*
-Fonts
-*/
 void T1_font_glyph(
     u32 codepoint,
     f32 size,
