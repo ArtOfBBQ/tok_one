@@ -9,6 +9,7 @@ u8 T1_gameloop_active = 0;
 
 #define T1_GAMELOOP_FRAME_STEP_US (1000000 / 60)
 #define T1_GAMELOOP_RESIZE_SETTLE_US 200000
+#define T1_GAMELOOP_HIDDEN_PRESENTS 4
 
 typedef struct {
     u64 previous_time;
@@ -19,6 +20,8 @@ typedef struct {
     b8 window_opened;
     b8 presented_once;
     b8 run_hidden;
+    b8 picture_hidden;
+    u32 hidden_presents;
 } T1GameloopState;
 static T1GameloopState * T1_gl_s = NULL;
 
@@ -95,6 +98,32 @@ u64 T1_frame_elapsed_us(void) {
 }
 
 
+static void T1_gameloop_hide_picture(void) {
+    if (T1_gl_s->window_tex == T1_TEX_NONE) { return; }
+    T1_gl_s->hidden_presents = 0;
+    if (T1_gl_s->picture_hidden) { return; }
+    T1_gl_s->picture_hidden = 1;
+    T1_os_window_set_picture_hidden(1);
+}
+
+static void T1_gameloop_show_picture_when_settled(void) {
+    if (
+        !T1_gl_s->picture_hidden ||
+        T1_global->last_resize_request_us != 0)
+    {
+        return;
+    }
+    T1_gl_s->hidden_presents++;
+    if (T1_gl_s->hidden_presents < T1_GAMELOOP_HIDDEN_PRESENTS) { return; }
+    T1_gl_s->picture_hidden = 0;
+    T1_os_window_set_picture_hidden(0);
+}
+
+void T1_gameloop_window_resizes(void) {
+    T1_global->last_resize_request_us = T1_os_get_current_time_us();
+    T1_gameloop_hide_picture();
+}
+
 static void T1_gameloop_after_frame(void) {
     T1_io_update_and_clear_for_next_frame();
     
@@ -148,6 +177,7 @@ u8 T1_frame_update(void) {
         {
             presented = T1_os_window_present(T1_gl_s->window_tex);
             T1_gl_s->presented_once |= presented;
+            if (presented) { T1_gameloop_show_picture_when_settled(); }
         }
         if (windowed) { T1_gameloop_after_frame(); }
     }
@@ -193,6 +223,8 @@ u8 T1_frame_update(void) {
         T1_global_init();
         T1_global->last_resize_request_us = 0;
         T1_gl_s->frame_resized = 1;
+    } else if (T1_global->last_resize_request_us != 0) {
+        T1_gameloop_hide_picture();
     }
     
     T1_gl_s->frame_begun = 1;

@@ -1987,6 +1987,9 @@ const t1_imports = {
         document.title = mem_string(title, size);
         canvas_resized();
     },
+    set_picture_hidden: (hidden) => {
+        canvas.style.opacity = hidden ? "0" : "1";
+    },
     toggle_fullscreen: () => {
         if (document.fullscreenElement) {
             document.exitFullscreen().catch(() => {});

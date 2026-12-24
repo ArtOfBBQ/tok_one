@@ -135,6 +135,14 @@ typedef struct {
     void * sel_set_magnification_filter;
     void * sel_set_contents_gravity;
     void * sel_set_background_color;
+    void * class_ns_color;
+    void * class_ca_transaction;
+    void * sel_black_color;
+    void * sel_begin;
+    void * sel_commit;
+    void * sel_flush;
+    void * sel_set_disable_actions;
+    void * sel_set_hidden;
     void * func_cf_release;
     void * func_cg_color_create_generic_rgb;
     void * loop_pool;
@@ -577,6 +585,19 @@ static void * content_view = NULL;
 static void * metal_layer = NULL;
 static void * app_delegate = NULL;
 
+static b8 in_fullscreen_transition = 0;
+
+static void T1_os_macos_ns_window_delegate_window_did_change_full_screen(
+    void * self_ptr,
+    void * selector,
+    void * notification)
+{
+    (void)self_ptr; (void)selector; (void)notification;
+    
+    in_fullscreen_transition = 0;
+    T1_gameloop_window_resizes();
+}
+
 static void T1_os_macos_ns_window_delegate_window_will_close(
     void * self_ptr,
     void * selector,
@@ -595,6 +616,8 @@ static void T1_os_macos_ns_window_delegate_window_will_enter_full_screen(
     (void)self_ptr; (void)selector; (void)notification;
     
     T1_global->fullscreen = 1;
+    in_fullscreen_transition = 1;
+    T1_gameloop_window_resizes();
 }
 
 static void T1_os_macos_ns_window_delegate_window_will_exit_full_screen(
@@ -605,6 +628,8 @@ static void T1_os_macos_ns_window_delegate_window_will_exit_full_screen(
     (void)self_ptr; (void)selector; (void)notification;
     
     T1_global->fullscreen = 0;
+    in_fullscreen_transition = 1;
+    T1_gameloop_window_resizes();
 }
 
 #if 0
@@ -634,8 +659,7 @@ T1_os_macos_ns_window_delegate_window_will_resize_to_size(
 {
     (void)self_ptr; (void)selector; (void)sender;
     
-    T1_os_layer_start_window_resize(
-        T1_os_get_current_time_us());
+    T1_gameloop_window_resizes();
     
     return frame_size;
 }
@@ -798,6 +822,26 @@ void T1_os_macos_init(void) {
         "v@:@");
     T1_objc_add_method(
         T1_os_macos_s->class_T1_ns_window_delegate,
+        "windowDidEnterFullScreen:",
+        (void *)T1_os_macos_ns_window_delegate_window_did_change_full_screen,
+        "v@:@");
+    T1_objc_add_method(
+        T1_os_macos_s->class_T1_ns_window_delegate,
+        "windowDidExitFullScreen:",
+        (void *)T1_os_macos_ns_window_delegate_window_did_change_full_screen,
+        "v@:@");
+    T1_objc_add_method(
+        T1_os_macos_s->class_T1_ns_window_delegate,
+        "windowDidFailToEnterFullScreen:",
+        (void *)T1_os_macos_ns_window_delegate_window_did_change_full_screen,
+        "v@:@");
+    T1_objc_add_method(
+        T1_os_macos_s->class_T1_ns_window_delegate,
+        "windowDidFailToExitFullScreen:",
+        (void *)T1_os_macos_ns_window_delegate_window_did_change_full_screen,
+        "v@:@");
+    T1_objc_add_method(
+        T1_os_macos_s->class_T1_ns_window_delegate,
         "windowWillResize:toSize:",
         (void *)T1_os_macos_ns_window_delegate_window_will_resize_to_size,
         "{CGSize=dd}@:@{CGSize=dd}");
@@ -843,6 +887,16 @@ void T1_os_macos_init(void) {
         "setContentsGravity:");
     T1_os_macos_s->sel_set_background_color = T1_objc_reg_sel(
         "setBackgroundColor:");
+    T1_os_macos_s->class_ns_color = T1_objc_get_class("NSColor");
+    T1_assert(T1_os_macos_s->class_ns_color != NULL);
+    T1_os_macos_s->class_ca_transaction = T1_objc_get_class("CATransaction");
+    T1_assert(T1_os_macos_s->class_ca_transaction != NULL);
+    T1_os_macos_s->sel_black_color = T1_objc_reg_sel("blackColor");
+    T1_os_macos_s->sel_begin = T1_objc_reg_sel("begin");
+    T1_os_macos_s->sel_commit = T1_objc_reg_sel("commit");
+    T1_os_macos_s->sel_flush = T1_objc_reg_sel("flush");
+    T1_os_macos_s->sel_set_disable_actions = T1_objc_reg_sel("setDisableActions:");
+    T1_os_macos_s->sel_set_hidden = T1_objc_reg_sel("setHidden:");
     T1_os_macos_s->func_cf_release = T1_objc_get_func(
         "CFRelease");
     T1_os_macos_s->func_cg_color_create_generic_rgb = T1_objc_get_func(
@@ -1453,6 +1507,13 @@ static void T1_os_macos_create_window(
         T1_os_macos_s->sel_set_animation_behavior,
         T1NSWindowAnimationBehaviorNone);
     
+    T1_objc_msg_1arg(
+        window,
+        T1_os_macos_s->sel_set_background_color,
+        T1_objc_msg(
+            T1_os_macos_s->class_ns_color,
+            T1_os_macos_s->sel_black_color));
+    
     void * window_delegate = (void *)T1_objc_msg(
         T1_os_macos_s->class_T1_ns_window_delegate,
         T1_os_macos_s->sel_new);
@@ -1787,6 +1848,7 @@ void T1_os_window_pump_events(const u64 max_wait_us) {
     T1_os_macos_pump_events(
         ns_app,
         (f64)max_wait_us / 1000000.0);
+    if (in_fullscreen_transition) { T1_gameloop_window_resizes(); }
 }
 
 u8 T1_os_window_close_requested(void) {
@@ -1803,6 +1865,15 @@ u8 T1_os_window_visible(void) {
         T1_os_macos_s->sel_occlusion_state);
     
     return (occlusion & T1NSWindowOcclusionStateVisible) != 0;
+}
+
+void T1_os_window_set_picture_hidden(const b8 hidden) {
+    void * transaction = T1_os_macos_s->class_ca_transaction;
+    T1_objc_msg(transaction, T1_os_macos_s->sel_begin);
+    T1_objc_msg_1arg(transaction, T1_os_macos_s->sel_set_disable_actions, 1);
+    T1_objc_msg_1arg(metal_layer, T1_os_macos_s->sel_set_hidden, hidden);
+    T1_objc_msg(transaction, T1_os_macos_s->sel_commit);
+    T1_objc_msg(transaction, T1_os_macos_s->sel_flush);
 }
 
 u8 T1_os_window_present(const u32 tex) {

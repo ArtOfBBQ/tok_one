@@ -203,8 +203,6 @@ void T1_os_gpu_delete_texture_array(
 #error
 #endif
 
-void T1_os_layer_start_window_resize(u64 timestamp);
-
 void T1_os_gpu_init(char ** const fatal_error);
 u8 T1_os_gpu_active(void);
 u8 T1_os_gpu_lost(void);
@@ -242,6 +240,7 @@ void T1_os_window_pump_events(const u64 max_wait_us);
 u8 T1_os_window_close_requested(void);
 u8 T1_os_window_visible(void);
 u8 T1_os_window_present(const u32 tex);
+void T1_os_window_set_picture_hidden(const b8 hidden);
 
 u8 T1_os_gpu_begin_frame(void);
 u8 T1_os_gpu_render_frame(void);

@@ -2230,8 +2230,17 @@ static b8 T1_gpu_d3d11_make_swap_chain(T1WinHandle hwnd, u32 w, u32 h) {
     return T1_d3d->swap_chain != NULL;
 }
 
+static b8 T1_gpu_d3d11_present_back_buffer(void) {
+    // An occluded window returns at once: report nothing presented, the loop paces
+    // itself
+    s32 presented = T1_d3d->swap_chain->vtbl->Present(T1_d3d->swap_chain, 1, 0);
+    T1_gpu_d3d11_check_lost(presented);
+    T1_d3d->occluded = presented == T1DXGI_STATUS_OCCLUDED;
+    return presented >= 0 && !T1_d3d->occluded;
+}
+
 b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
-    if (!T1_os_gpu_active() || hwnd == NULL || tex == T1_TEX_NONE) {
+    if (!T1_os_gpu_active() || hwnd == NULL) {
         return 0;
     }
     T1D3D11Context * ctx = T1_d3d->ctx;
@@ -2273,6 +2282,10 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
         if (T1_d3d->back_buffer_rtv == NULL) { return 0; }
     }
 
+    f32 black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    ctx->vtbl->ClearRenderTargetView(ctx, T1_d3d->back_buffer_rtv, black);
+    if (tex == T1_TEX_NONE) { return T1_gpu_d3d11_present_back_buffer(); }
+
     s32 array_i = T1_TEX_ARRAY_I(tex);
     s32 slice_i = T1_TEX_SLICE_I(tex);
     if (
@@ -2308,8 +2321,6 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
     viewport.min_depth = 0.0f;
     viewport.max_depth = 1.0f;
 
-    f32 black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    ctx->vtbl->ClearRenderTargetView(ctx, T1_d3d->back_buffer_rtv, black);
     ctx->vtbl->OMSetRenderTargets(ctx, 1, &T1_d3d->back_buffer_rtv, NULL);
     ctx->vtbl->RSSetViewports(ctx, 1, &viewport);
     ctx->vtbl->RSSetState(ctx, T1_d3d->raster_states[T1_CULL_NONE]);
@@ -2328,12 +2339,7 @@ b8 T1_gpu_d3d11_present_tex(void * hwnd, const u32 tex) {
     T1_gpu_d3d11_unbind_all();
     T1_D3D_RELEASE(srv);
 
-    // An occluded window returns at once: report nothing presented, the loop paces
-    // itself
-    s32 presented = T1_d3d->swap_chain->vtbl->Present(T1_d3d->swap_chain, 1, 0);
-    T1_gpu_d3d11_check_lost(presented);
-    T1_d3d->occluded = presented == T1DXGI_STATUS_OCCLUDED;
-    return presented >= 0 && !T1_d3d->occluded;
+    return T1_gpu_d3d11_present_back_buffer();
 }
 
 b8 T1_gpu_d3d11_occluded(void) {

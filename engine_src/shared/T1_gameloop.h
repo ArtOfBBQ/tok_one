@@ -16,6 +16,8 @@ u8   T1_window_is_fullscreen(void);
 void T1_window_set_pause_when_hidden(u8 pause);
 void T1_window_get_size(u32 * width, u32 * height);
 
+void T1_gameloop_window_resizes(void);
+
 u8   T1_frame_update(void);
 u8   T1_gpu_lost(void);
 u64  T1_gpu_frame_us(void);

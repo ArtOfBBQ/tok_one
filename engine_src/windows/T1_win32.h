@@ -80,6 +80,16 @@ typedef struct {
 } T1WinWindowPlacement;
 
 typedef struct {
+    T1WinHandle hwnd;
+    T1WinHandle insert_after;
+    s32 x;
+    s32 y;
+    s32 width;
+    s32 height;
+    u32 flags;
+} T1WinWindowPos;
+
+typedef struct {
     u32 size;
     T1WinRect monitor;
     T1WinRect work;
@@ -163,6 +173,8 @@ typedef struct {
 #define T1WM_KILLFOCUS 0x0008u
 #define T1WM_CAPTURECHANGED 0x0215u
 #define T1WM_MOVE 0x0003u
+#define T1WM_WINDOWPOSCHANGING 0x0046u
+#define T1WIN_MINIMIZED_X -32000
 #define T1WM_CLOSE 0x0010u
 #define T1WM_QUIT 0x0012u
 #define T1WM_PAINT 0x000Fu
@@ -322,6 +334,7 @@ typedef struct {
     T1WinBool (T1_WINAPI * DestroyWindow)(T1WinHandle);
     T1LResult (T1_WINAPI * DispatchMessageW)(const T1WinMsg *);
     T1WinBool (T1_WINAPI * GetClientRect)(T1WinHandle, T1WinRect *);
+    T1WinBool (T1_WINAPI * GetWindowRect)(T1WinHandle, T1WinRect *);
     T1WinHandle (T1_WINAPI * GetDC)(T1WinHandle);
     T1WinHandle (T1_WINAPI * GetForegroundWindow)(void);
     s16 (T1_WINAPI * GetKeyState)(s32);

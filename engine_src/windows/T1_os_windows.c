@@ -4,6 +4,7 @@
 #include "T1_mem.h"
 #include "T1_assert.h"
 #include "T1_io.h"
+#include "T1_gameloop.h"
 #include "T1_global.h"
 #include "T1_fatal_error.h"
 #include "T1_macro_settings.h"
@@ -46,6 +47,7 @@ typedef struct {
     s32 xinput_user;
     b8 quit_requested;
     b8 is_fullscreen;
+    b8 picture_hidden;
 } T1OSWindowsState;
 
 static T1OSWindowsState * T1_os_win_s = NULL;
@@ -126,6 +128,7 @@ void T1_win32_load(char ** const fatal_error) {
     T1_WIN32_LOAD(user32, DestroyWindow);
     T1_WIN32_LOAD(user32, DispatchMessageW);
     T1_WIN32_LOAD(user32, GetClientRect);
+    T1_WIN32_LOAD(user32, GetWindowRect);
     T1_WIN32_LOAD(user32, GetDC);
     T1_WIN32_LOAD(user32, GetForegroundWindow);
     T1_WIN32_LOAD(user32, GetKeyState);
@@ -171,7 +174,8 @@ void T1_win32_load(char ** const fatal_error) {
     }
     if (
         T1_win32->GetDeviceCaps == NULL ||
-        T1_win32->GetStockObject == NULL)
+        T1_win32->GetStockObject == NULL ||
+        T1_win32->GetWindowRect == NULL)
     {
         *fatal_error = "Failed to load a function of gdi32";
         return;
@@ -1051,6 +1055,20 @@ static T1LResult T1_WINAPI T1_os_win_window_proc(
         case T1WM_CLOSE:
             T1_os_close_app();
             return 0;
+        case T1WM_WINDOWPOSCHANGING: {
+            const T1WinWindowPos * to = (const T1WinWindowPos *)lparam;
+            T1WinRect now;
+            if (
+                (to->flags & T1SWP_NOSIZE) == 0 &&
+                to->x != T1WIN_MINIMIZED_X &&
+                T1_win32->GetWindowRect(hwnd, &now) &&
+                (to->width != now.right - now.left ||
+                    to->height != now.bottom - now.top))
+            {
+                T1_gameloop_window_resizes();
+            }
+            break;
+        }
         case T1WM_SIZE: {
             if (wparam == T1SIZE_MINIMIZED) {
                 return 0;
@@ -1390,7 +1408,14 @@ u8 T1_os_window_present(const u32 tex) {
         return 0;
     }
 
-    return T1_gpu_d3d11_present_tex(T1_os_win_s->hwnd, tex);
+    return T1_gpu_d3d11_present_tex(
+        T1_os_win_s->hwnd,
+        T1_os_win_s->picture_hidden ? T1_TEX_NONE : tex);
+}
+
+void T1_os_window_set_picture_hidden(const b8 hidden) {
+    T1_os_win_s->picture_hidden = hidden;
+    if (hidden) { T1_os_window_present(T1_TEX_NONE); }
 }
 
 // GDI has no font fallback: each glyph tries the fonts below in order.

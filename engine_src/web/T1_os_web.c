@@ -25,6 +25,7 @@ T1_WEB_IMPORT(scale) f64 T1_web_scale(void);
 T1_WEB_IMPORT(window_open) void T1_web_window_open(
     const char * title, u32 title_size);
 T1_WEB_IMPORT(toggle_fullscreen) void T1_web_toggle_fullscreen(void);
+T1_WEB_IMPORT(set_picture_hidden) void T1_web_set_picture_hidden(s32 hidden);
 T1_WEB_IMPORT(core_count) s32 T1_web_core_count(void);
 T1_WEB_IMPORT(file_size) f64 T1_web_file_size(const char * path, u32 size);
 T1_WEB_IMPORT(file_read) f64 T1_web_file_read(
@@ -380,6 +381,10 @@ void T1_os_window_open(char ** const fatal_error) {
 // Browsers allow fullscreen only right after a key press or click
 void T1_os_toggle_fullscreen(void) {
     T1_web_toggle_fullscreen();
+}
+
+void T1_os_window_set_picture_hidden(const b8 hidden) {
+    T1_web_set_picture_hidden(hidden);
 }
 
 void T1_os_enter_fullscreen(void) {
