@@ -31,7 +31,6 @@
 #define T1_XINPUT_X              0x4000
 #define T1_XINPUT_Y              0x8000
 #define T1_XINPUT_TRIGGER_THRESHOLD 30
-#define T1_XINPUT_THUMB_DEADZONE 7849
 #define T1_XINPUT_USERS_CAP 4
 // asking XInput for a gamepad that isn't there is slow
 #define T1_XINPUT_RESCAN_US 2000000
@@ -713,20 +712,6 @@ static void T1_os_win_update_gamepad_key(u8 is_pressed, T1IOKey key) {
     }
 }
 
-static f32 T1_os_win_thumb_axis(s16 value) {
-    if (value > -T1_XINPUT_THUMB_DEADZONE && value < T1_XINPUT_THUMB_DEADZONE) {
-        return 0.0f;
-    }
-
-    f32 out = value > 0 ?
-        (f32)(value - T1_XINPUT_THUMB_DEADZONE) /
-            (f32)(32767 - T1_XINPUT_THUMB_DEADZONE) :
-        (f32)(value + T1_XINPUT_THUMB_DEADZONE) /
-            (f32)(32768 - T1_XINPUT_THUMB_DEADZONE);
-
-    return T1_std_clampf(out, -1.0f, 1.0f);
-}
-
 void T1_os_poll_gamepad_events(void) {
     if (T1_win32->XInputGetState == NULL) {
         return;
@@ -811,14 +796,14 @@ void T1_os_poll_gamepad_events(void) {
     T1_os_win_update_gamepad_key(
         (g->buttons & T1_XINPUT_BACK) != 0, T1_IO_GAMEPAD_OPTIONS);
 
-    T1_io_register_key_move_to_pos(
+    T1_io_register_thumbstick(
         T1_IO_GAMEPAD_LTHUMBSTICK,
-        T1_os_win_thumb_axis(g->thumb_lx),
-        T1_os_win_thumb_axis(g->thumb_ly));
-    T1_io_register_key_move_to_pos(
+        (f32)g->thumb_lx / 32767.0f,
+        (f32)g->thumb_ly / 32767.0f);
+    T1_io_register_thumbstick(
         T1_IO_GAMEPAD_RTHUMBSTICK,
-        T1_os_win_thumb_axis(g->thumb_rx),
-        T1_os_win_thumb_axis(g->thumb_ry));
+        (f32)g->thumb_rx / 32767.0f,
+        (f32)g->thumb_ry / 32767.0f);
 }
 #elif T1_GAMEPAD_ACTIVE == T1_INACTIVE
 #else

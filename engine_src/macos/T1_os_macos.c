@@ -1297,7 +1297,7 @@ static void T1_os_gamepad_send_keys(void * g) {
         T1_mpl_objc->sel_yaxis);
     f32 yval = T1_os_gamepad_axis_value(yaxis);
     
-    T1_io_register_key_move_to_pos(
+    T1_io_register_thumbstick(
         T1_IO_GAMEPAD_LTHUMBSTICK,
         xval,
         yval);
@@ -1314,7 +1314,7 @@ static void T1_os_gamepad_send_keys(void * g) {
     xval = T1_os_gamepad_axis_value(xaxis);
     yval = T1_os_gamepad_axis_value(yaxis);
     
-    T1_io_register_key_move_to_pos(
+    T1_io_register_thumbstick(
         T1_IO_GAMEPAD_RTHUMBSTICK,
         xval,
         yval);

@@ -22,6 +22,7 @@ void T1_io_register_keyup(u32 key_id, u8 debounces);
 void T1_io_register_keyup_force_up_short(u32 key_id);
 void T1_io_register_keydown(u32 key_id, u8 debounces);
 void T1_io_register_key_move_to_pos(T1IOKey key_id, f32 x, f32 y);
+void T1_io_register_thumbstick(T1IOKey key_id, f32 x, f32 y);
 void T1_io_update_and_clear_for_next_frame(void);
 
 b8   T1_io_key_is_down(T1IOKey key);

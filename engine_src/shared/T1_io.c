@@ -224,6 +224,23 @@ void T1_io_register_key_move_to_pos(
     pos->y = y * scale;
 }
 
+// XInput's dead zone (7849 of 32767): sticks rest off center on every platform
+#define T1_IO_THUMBSTICK_DEADZONE 0.2395f
+
+static f32 T1_io_thumbstick_axis(const f32 value) {
+    const f32 sign = value < 0.0f ? -1.0f : 1.0f;
+    return sign * T1_std_clampf(
+        (value * sign - T1_IO_THUMBSTICK_DEADZONE) /
+            (1.0f - T1_IO_THUMBSTICK_DEADZONE),
+        0.0f,
+        1.0f);
+}
+
+void T1_io_register_thumbstick(T1IOKey key_id, f32 x, f32 y) {
+    T1_io_register_key_move_to_pos(
+        key_id, T1_io_thumbstick_axis(x), T1_io_thumbstick_axis(y));
+}
+
 static T1IOFrameEventPosition * get_pos(
     T1IOKey key)
 {

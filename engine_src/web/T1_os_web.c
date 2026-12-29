@@ -413,19 +413,6 @@ typedef struct {
     f32 axes[4];
 } T1WebGamepad;
 
-// XInput's dead zone (7849 of 32767), like on Windows
-#define T1_WEB_THUMB_DEADZONE 0.2395f
-
-static f32 T1_os_web_thumb_axis(f32 value) {
-    if (value > -T1_WEB_THUMB_DEADZONE && value < T1_WEB_THUMB_DEADZONE) {
-        return 0.0f;
-    }
-    f32 out = value > 0.0f ?
-        (value - T1_WEB_THUMB_DEADZONE) / (1.0f - T1_WEB_THUMB_DEADZONE) :
-        (value + T1_WEB_THUMB_DEADZONE) / (1.0f - T1_WEB_THUMB_DEADZONE);
-    return T1_std_clampf(out, -1.0f, 1.0f);
-}
-
 void T1_os_poll_gamepad_events(void) {
     static const T1IOKey keys[17] = {
         T1_IO_GAMEPAD_A,
@@ -460,14 +447,14 @@ void T1_os_poll_gamepad_events(void) {
     }
 
     // The Gamepad API's y is down, T1's up (like macOS's GameController)
-    T1_io_register_key_move_to_pos(
+    T1_io_register_thumbstick(
         T1_IO_GAMEPAD_LTHUMBSTICK,
-        T1_os_web_thumb_axis(pad.axes[0]),
-        T1_os_web_thumb_axis(-pad.axes[1]));
-    T1_io_register_key_move_to_pos(
+        pad.axes[0],
+        -pad.axes[1]);
+    T1_io_register_thumbstick(
         T1_IO_GAMEPAD_RTHUMBSTICK,
-        T1_os_web_thumb_axis(pad.axes[2]),
-        T1_os_web_thumb_axis(-pad.axes[3]));
+        pad.axes[2],
+        -pad.axes[3]);
 }
 #elif T1_GAMEPAD_ACTIVE == T1_INACTIVE
 #else
